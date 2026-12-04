@@ -1,0 +1,314 @@
+"""What the MCP tools do, as plain functions (tested without TrueForge).
+
+Every action that moves money, emails a vendor or changes a record checks the stored rule result
+again on the server, so even an approved call cannot pay a held invoice or pay twice.
+Mock systems write files under var/: var/runs/<run_id>/, var/mock_bank/, var/outbox/.
+"""
+from __future__ import annotations
+
+import csv
+import json
+import os
+import secrets
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+from . import rules
+
+HOME = Path(os.environ.get("PRG_HOME", Path(__file__).resolve().parents[2]))
+VAR = Path(os.environ.get("PRG_VAR", HOME / "var"))
+
+
+class ToolError(Exception):
+    """A refused request. The message tells the agent what to do instead."""
+
+
+def ref(inv: dict) -> str:
+    return f"{inv['vendor_id']}:{inv['invoice_number']}"
+
+
+# ---------------------------------------------------------------- runs
+
+def _run_dir(run_id: str) -> Path:
+    if not run_id.startswith("run-") or "/" in run_id or ".." in run_id:
+        raise ToolError(f"unknown run_id {run_id!r}; call check_payment_pack first")
+    path = VAR / "runs" / run_id
+    if not (path / "result.json").is_file():
+        raise ToolError(f"unknown run_id {run_id!r}; call check_payment_pack first")
+    return path
+
+
+def load_run(run_id: str) -> dict:
+    return json.loads((_run_dir(run_id) / "result.json").read_text())
+
+
+def _save_run(run_id: str, result: dict) -> None:
+    path = VAR / "runs" / run_id
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "result.json").write_text(json.dumps(result, indent=2))
+
+
+def _log(run_id: str, action: str, payload: dict) -> None:
+    with open(_run_dir(run_id) / "actions.jsonl", "a") as f:
+        f.write(json.dumps({"at": datetime.now().isoformat(timespec="seconds"), "action": action, **payload}) + "\n")
+
+
+def actions(run_id: str) -> list[dict]:
+    path = _run_dir(run_id) / "actions.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.is_file() else []
+
+
+def resolve_pack(pack: str) -> Path:
+    candidate = Path(pack).expanduser()
+    for path in ([candidate] if candidate.is_absolute() else [HOME / candidate, Path.cwd() / candidate]):
+        if path.is_dir():
+            return path.resolve()
+    examples = sorted(str(p.relative_to(HOME)) for p in (HOME / "samples").glob("*") if p.is_dir())
+    raise ToolError(f"folder {pack!r} not found. Give a folder path, absolute or relative to {HOME}, "
+                    f"for example: {', '.join(examples)}")
+
+
+def _find(result: dict, invoice_ref: str) -> dict:
+    vendor_id, _, number = invoice_ref.partition(":")
+    key = (vendor_id.strip(), rules.normalise_invoice_number(number))
+    for inv in result["invoices"]:
+        if (inv["vendor_id"], rules.normalise_invoice_number(inv["invoice_number"])) == key:
+            return inv
+    raise ToolError(f"invoice {invoice_ref!r} is not in this run; use the refs from check_payment_pack "
+                    f"(vendor_id:invoice_number)")
+
+
+def _totals(result: dict) -> None:
+    pay = [i for i in result["invoices"] if i["decision"] == "PAY"]
+    hold = [i for i in result["invoices"] if i["decision"] == "HOLD"]
+    result["payable_total"] = rules.money(sum((Decimal(i["total"]) for i in pay), Decimal(0)))
+    result["held_total"] = rules.money(sum((Decimal(i["total"]) for i in hold), Decimal(0)))
+    result["counts"] = {"invoices": len(result["invoices"]), "pay": len(pay), "hold": len(hold)}
+
+
+# ---------------------------------------------------------------- read tools
+
+def check_payment_pack(pack: str) -> dict:
+    folder = resolve_pack(pack)
+    result = rules.run(folder)
+    run_id = f"run-{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
+    result["run_id"] = run_id
+    for inv in result["invoices"]:
+        inv["ref"] = ref(inv)
+    _save_run(run_id, result)
+    _log(run_id, "check_payment_pack", {"pack": str(folder), "pack_status": result["pack_status"]})
+    if result["pack_status"] != "OK":
+        return {"run_id": run_id, "pack_status": result["pack_status"], "problems": result["problems"],
+                "what_to_do": "Stop. Tell the person exactly what is wrong with the pack (quote the problems). "
+                              "Do not propose any payment."}
+    warnings = [f"BANK DETAILS CHANGED for {i['vendor_name'] or i['vendor_id']} ({i['ref']}, {i['total']}): "
+                f"do not pay; verify the change by phone with a known contact before any payment."
+                for i in result["invoices"] if "R8" in i["reasons"]]
+    return {
+        "run_id": run_id,
+        "pack_status": "OK",
+        "warnings": warnings,
+        "payable_total": result["payable_total"],
+        "held_total": result["held_total"],
+        "counts": result["counts"],
+        "invoices": [{k: inv[k] for k in ("ref", "vendor_name", "invoice_date", "total", "decision", "reasons",
+                                          "details", "sources") if inv[k] or k in ("reasons",)}
+                     for inv in result["invoices"]],
+        "reason_codes": rules.REASONS,
+    }
+
+
+def get_invoice_evidence(run_id: str, invoice_ref: str) -> dict:
+    """The raw CSV rows behind one invoice: its lines, PO lines, receipts, paid records, vendor record."""
+    result = load_run(run_id)
+    inv = _find(result, invoice_ref)
+    folder = Path(result["pack"])
+    wanted: dict[str, set[int]] = {}
+    for source in inv["sources"]:
+        name, _, row = source.rpartition(" row ")
+        wanted.setdefault(name, set()).add(int(row))
+    vendor_rows = {name: set() for name in ["vendors.csv"]}
+    evidence: dict[str, list[dict]] = {}
+    for name in list(wanted) + list(vendor_rows):
+        with open(folder / name, newline="", encoding="utf-8-sig") as f:
+            reader = csv.reader(f)
+            header = [h.strip().lower() for h in next(reader)]
+            for row_no, values in enumerate(reader, start=2):
+                record = dict(zip(header, (v.strip() for v in values)))
+                if row_no in wanted.get(name, set()) or (name == "vendors.csv" and record.get("vendor_id") == inv["vendor_id"]):
+                    evidence.setdefault(name, []).append({"row": row_no, **record})
+    return {"ref": inv["ref"], "decision": inv["decision"], "reasons": inv["reasons"], "details": inv["details"],
+            "evidence": evidence}
+
+
+def write_payment_report(run_id: str, notes: dict[str, str] | None = None, summary: str = "") -> dict:
+    """Render the report from the stored result. Numbers come only from the result, never from the model."""
+    result = load_run(run_id)
+    notes = notes or {}
+    for key in notes:
+        _find(result, key)
+    lines = [f"# Payment run {run_id}", "", f"Pack: `{result['pack']}`", ""]
+    if result["pack_status"] != "OK":
+        lines += ["**The pack could not be checked. No payment is proposed.**", ""]
+        lines += [f"- {p}" for p in result["problems"]]
+    else:
+        changed = [i for i in result["invoices"] if "R8" in i["reasons"]]
+        for i in changed:
+            lines.append(f"> ⚠️ **Bank details changed: {i['vendor_name'] or i['vendor_id']}, {i['invoice_number']} "
+                         f"(₹{i['total']}).** Not paid. Verify the change by phone with a known contact.")
+        if changed:
+            lines.append("")
+        if summary:
+            lines += [summary.strip(), ""]
+        c = result["counts"]
+        lines += ["| | Invoices | Amount (₹) |", "|---|---:|---:|",
+                  f"| **Pay** | {c['pay']} | {result['payable_total']} |",
+                  f"| **Hold** | {c['hold']} | {result['held_total']} |", ""]
+        lines += ["## Invoices", "", "| Decision | Vendor | Invoice | Date | Amount (₹) | Why | Sources |",
+                  "|---|---|---|---|---:|---|---|"]
+        for i in result["invoices"]:
+            why = "<br>".join(i["details"]) if i["details"] else "PO, receipt and amounts match"
+            note = notes.get(i["ref"]) or next((v for k, v in notes.items() if _same(k, i)), "")
+            if note:
+                why += f"<br>*Note:* {note}"
+            lines.append(f"| {i['decision']} | {i['vendor_name'] or i['vendor_id']} | {i['invoice_number']} | "
+                         f"{i['invoice_date']} | {i['total']} | {why} | {'; '.join(i['sources'])} |")
+    report = "\n".join(lines) + "\n"
+    path = _run_dir(run_id) / "report.md"
+    path.write_text(report)
+    _log(run_id, "write_payment_report", {"path": str(path)})
+    return {"report_markdown": report, "path": str(path)}
+
+
+def _same(key: str, inv: dict) -> bool:
+    vendor_id, _, number = key.partition(":")
+    return vendor_id == inv["vendor_id"] and rules.normalise_invoice_number(number) == \
+        rules.normalise_invoice_number(inv["invoice_number"])
+
+
+# ---------------------------------------------------------------- action tools (need approval)
+
+def place_on_hold(run_id: str, invoice_ref: str, reason: str) -> dict:
+    """Move a PAY invoice to HOLD (the agent may be stricter than the rules, never looser)."""
+    if not reason.strip():
+        raise ToolError("give a reason for the hold")
+    result = load_run(run_id)
+    inv = _find(result, invoice_ref)
+    if _submitted(run_id, inv["ref"]):
+        raise ToolError(f"{inv['ref']} was already sent to the bank in this run")
+    if inv["decision"] == "HOLD":
+        return {"ref": inv["ref"], "decision": "HOLD", "note": "already on hold"}
+    inv["decision"] = "HOLD"
+    inv["reasons"].append("MANUAL")
+    inv["details"].append(f"MANUAL HOLD: {reason.strip()}")
+    _totals(result)
+    _save_run(run_id, result)
+    with open(_run_dir(run_id) / "holds.csv", "a", newline="") as f:
+        csv.writer(f).writerow([datetime.now().isoformat(timespec="seconds"), inv["ref"], inv["total"], reason.strip()])
+    _log(run_id, "place_on_hold", {"ref": inv["ref"], "reason": reason.strip()})
+    return {"ref": inv["ref"], "decision": "HOLD", "payable_total": result["payable_total"],
+            "held_total": result["held_total"]}
+
+
+def _submitted(run_id: str, invoice_ref: str) -> bool:
+    return any(a["action"] == "submit_payment_batch" and invoice_ref in a["invoices"] for a in actions(run_id))
+
+
+def submit_payment_batch(run_id: str, invoices: list[str], expected_total: str) -> dict:
+    """Send PAY invoices to the mock bank, one transfer per vendor, to the account in vendors.csv."""
+    result = load_run(run_id)
+    if result["pack_status"] != "OK":
+        raise ToolError("this pack could not be checked; nothing can be paid")
+    if not invoices:
+        raise ToolError("the batch is empty; if nothing is payable, do not submit a batch")
+    chosen, problems = [], []
+    for item in invoices:
+        inv = _find(result, item)
+        if inv["decision"] != "PAY":
+            problems.append(f"{inv['ref']} is on HOLD ({', '.join(inv['reasons'])}) and can never be paid")
+        elif _submitted(run_id, inv["ref"]) or inv in chosen:
+            problems.append(f"{inv['ref']} is already in a payment batch")
+        else:
+            chosen.append(inv)
+    if problems:
+        raise ToolError("batch refused: " + "; ".join(problems))
+    total = sum((Decimal(i["total"]) for i in chosen), Decimal(0))
+    try:
+        stated = Decimal(str(expected_total).replace(",", "").replace("₹", "").strip())
+    except InvalidOperation:
+        raise ToolError(f"expected_total {expected_total!r} is not a number") from None
+    if abs(stated - total) > Decimal("0.01"):
+        raise ToolError(f"batch refused: expected_total {expected_total} does not match the invoices' total "
+                        f"{rules.money(total)}")
+    vendors = _vendor_master(Path(result["pack"]))
+    transfers: dict[str, dict] = {}
+    for inv in chosen:
+        v = vendors[inv["vendor_id"]]
+        t = transfers.setdefault(inv["vendor_id"], {"beneficiary": v["vendor_name"], "account": v["bank_account"],
+                                                    "ifsc": v["ifsc"], "amount": Decimal(0), "invoices": []})
+        t["amount"] += Decimal(inv["total"])
+        t["invoices"].append(inv["invoice_number"])
+    reference = f"MOCKNEFT-{datetime.now():%Y%m%d}-{secrets.token_hex(3).upper()}"
+    bank = VAR / "mock_bank"
+    bank.mkdir(parents=True, exist_ok=True)
+    path = bank / f"{reference}.csv"
+    with open(path, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["sr", "beneficiary_name", "account_number", "ifsc", "amount", "narration"])
+        for n, (vid, t) in enumerate(transfers.items(), start=1):
+            w.writerow([n, t["beneficiary"], t["account"], t["ifsc"], rules.money(t["amount"]),
+                        f"{vid} invoices {' '.join(t['invoices'])}"])
+    refs = [i["ref"] for i in chosen]
+    _log(run_id, "submit_payment_batch", {"invoices": refs, "total": rules.money(total), "reference": reference,
+                                          "file": str(path)})
+    return {"bank_reference": reference, "invoices_paid": len(chosen), "transfers": len(transfers),
+            "total": rules.money(total), "file": str(path),
+            "note": "Mock bank: no real money moved. Each vendor is paid at the account in vendors.csv."}
+
+
+def _vendor_master(folder: Path) -> dict[str, dict]:
+    with open(folder / "vendors.csv", newline="", encoding="utf-8-sig") as f:
+        reader = csv.reader(f)
+        header = [h.strip().lower() for h in next(reader)]
+        rows = [dict(zip(header, (v.strip() for v in values))) for values in reader if any(values)]
+    return {r["vendor_id"]: r for r in rows}
+
+
+def send_vendor_queries(run_id: str, queries: list[dict]) -> dict:
+    """Write one email per vendor to the mock outbox. Each must be about that vendor's HOLD invoices."""
+    result = load_run(run_id)
+    if not queries:
+        raise ToolError("no queries given")
+    vendors = _vendor_master(Path(result["pack"])) if result["pack_status"] == "OK" else {}
+    problems, prepared = [], []
+    for q in queries:
+        vid = str(q.get("vendor_id", "")).strip()
+        subject, body = str(q.get("subject", "")).strip(), str(q.get("body", "")).strip()
+        refs = q.get("invoices") or []
+        if vid not in vendors:
+            problems.append(f"vendor {vid!r} is not in vendors.csv, so it has no verified contact")
+            continue
+        if not subject or not body or not refs:
+            problems.append(f"{vid}: subject, body and invoices are all required")
+            continue
+        for r in refs:
+            inv = _find(result, r)
+            if inv["vendor_id"] != vid:
+                problems.append(f"{inv['ref']} belongs to {inv['vendor_id']}, not {vid}")
+            elif inv["decision"] != "HOLD":
+                problems.append(f"{inv['ref']} is not on hold; there is nothing to query")
+        prepared.append((vid, subject, body, refs))
+    if problems:
+        raise ToolError("queries refused: " + "; ".join(problems))
+    outbox = VAR / "outbox" / run_id
+    outbox.mkdir(parents=True, exist_ok=True)
+    sent = []
+    for vid, subject, body, refs in prepared:
+        message_id = f"{vid}-{secrets.token_hex(3)}"
+        to = f"accounts@{vid.lower()}.vendors.example"
+        (outbox / f"{message_id}.eml").write_text(
+            f"To: {vendors[vid]['vendor_name']} <{to}>\nSubject: {subject}\nX-Invoices: {', '.join(refs)}\n\n{body}\n")
+        sent.append({"message_id": message_id, "to": to, "invoices": refs})
+    _log(run_id, "send_vendor_queries", {"sent": sent})
+    return {"sent": sent, "note": "Mock outbox: nothing left this machine.", "folder": str(outbox)}

@@ -3,6 +3,4 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .env
-runs/
-mock_bank/
-outbox/
+var/

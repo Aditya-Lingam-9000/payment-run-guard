@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "A TrueForge agent that turns a week of supplier invoices into a safe, approved payment run."
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "mcp>=2.3.0",
+]
 
 [project.scripts]
 prg = "prg.cli:main"

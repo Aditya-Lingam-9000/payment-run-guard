@@ -1,0 +1,94 @@
+"""The safety rules of the action tools hold even when a call is approved."""
+from pathlib import Path
+
+import pytest
+
+from prg import service
+
+SAMPLES = Path(__file__).resolve().parents[1] / "samples"
+
+
+@pytest.fixture(autouse=True)
+def isolated_var(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "VAR", tmp_path)
+
+
+def test_check_then_pay_exactly_the_pay_invoices(tmp_path):
+    run = service.check_payment_pack(str(SAMPLES / "02_mixed_week"))
+    pay = [i["ref"] for i in run["invoices"] if i["decision"] == "PAY"]
+    out = service.submit_payment_batch(run["run_id"], pay, run["payable_total"])
+    assert out["total"] == "136762.00" and out["invoices_paid"] == 5 and out["transfers"] == 4
+    bank_file = Path(out["file"]).read_text()
+    assert "50100012345601" in bank_file  # Deccan Steel's verified account
+
+
+def test_hold_invoice_is_never_paid():
+    run = service.check_payment_pack(str(SAMPLES / "03_fraud_and_duplicates"))
+    with pytest.raises(service.ToolError, match="on HOLD"):
+        service.submit_payment_batch(run["run_id"], ["V002:KF-INV-118"], "33630.00")
+
+
+def test_no_double_payment_and_total_must_match():
+    run = service.check_payment_pack(str(SAMPLES / "01_clean_week"))
+    with pytest.raises(service.ToolError, match="does not match"):
+        service.submit_payment_batch(run["run_id"], ["V004:IB-7802"], "42776.50")
+    service.submit_payment_batch(run["run_id"], ["V004:IB-7802"], "42,775.00")
+    with pytest.raises(service.ToolError, match="already in a payment batch"):
+        service.submit_payment_batch(run["run_id"], ["V004:IB-7802"], "42775.00")
+    with pytest.raises(service.ToolError, match="already sent to the bank"):
+        service.place_on_hold(run["run_id"], "V004:IB-7802", "second thoughts")
+
+
+def test_bank_change_is_warned_and_paid_to_master_account_never():
+    run = service.check_payment_pack(str(SAMPLES / "03_fraud_and_duplicates"))
+    assert run["warnings"] and "Konkan Fasteners" in run["warnings"][0]
+    pay = [i["ref"] for i in run["invoices"] if i["decision"] == "PAY"]
+    out = service.submit_payment_batch(run["run_id"], pay, run["payable_total"])
+    assert "50100099887766" not in Path(out["file"]).read_text()
+
+
+def test_place_on_hold_only_tightens():
+    run = service.check_payment_pack(str(SAMPLES / "01_clean_week"))
+    out = service.place_on_hold(run["run_id"], "V005:MRW-219", "vendor asked us to wait")
+    assert out["payable_total"] == "304799.00" and out["held_total"] == "17346.00"
+    with pytest.raises(service.ToolError, match="on HOLD"):
+        service.submit_payment_batch(run["run_id"], ["V005:MRW-219"], "17346.00")
+
+
+def test_vendor_queries_only_for_held_invoices():
+    run = service.check_payment_pack(str(SAMPLES / "02_mixed_week"))
+    ok = service.send_vendor_queries(run["run_id"], [{"vendor_id": "V003", "invoices": ["V003:SGP-0461"],
+                                                      "subject": "Price on SGP-0461", "body": "Please check."}])
+    assert len(ok["sent"]) == 1 and Path(ok["folder"]).is_dir()
+    with pytest.raises(service.ToolError, match="not on hold"):
+        service.send_vendor_queries(run["run_id"], [{"vendor_id": "V005", "invoices": ["V005:MRW-219"],
+                                                     "subject": "x", "body": "y"}])
+
+
+def test_pack_error_cannot_pay_and_report_says_so():
+    run = service.check_payment_pack(str(Path(__file__).parent / "cases" / "11_wrong_pack_shape"))
+    assert run["pack_status"] == "PACK_ERROR" and "qty_billed" in run["problems"][0]
+    report = service.write_payment_report(run["run_id"])["report_markdown"]
+    assert "No payment is proposed" in report
+    with pytest.raises(service.ToolError):
+        service.submit_payment_batch(run["run_id"], ["V001:DST/2026/0112"], "157530.00")
+
+
+def test_report_numbers_and_sources_come_from_the_data():
+    run = service.check_payment_pack(str(SAMPLES / "03_fraud_and_duplicates"))
+    report = service.write_payment_report(run["run_id"], {"V005:MRW-226": "Ask the vendor if this is a re-send."},
+                                          "Pay 4 invoices; 3 held.")["report_markdown"]
+    assert "272644.00" in report and "79414.00" in report and "Bank details changed" in report
+    assert "paid_history.csv row 6" in report and "re-send" in report
+
+
+def test_evidence_shows_raw_rows():
+    run = service.check_payment_pack(str(SAMPLES / "03_fraud_and_duplicates"))
+    ev = service.get_invoice_evidence(run["run_id"], "V004:IB-7781")
+    assert ev["evidence"]["paid_history.csv"][0]["invoice_number"] == "IB-7781"
+    assert ev["evidence"]["vendors.csv"][0]["vendor_id"] == "V004"
+
+
+def test_unknown_folder_lists_samples():
+    with pytest.raises(service.ToolError, match="samples/01_clean_week"):
+        service.check_payment_pack("no/such/folder")
