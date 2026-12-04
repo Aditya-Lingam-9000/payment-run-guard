@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "mcp>=2.3.0",
+    "trueforge-sdk>=0.188.0",
 ]
 
 [project.scripts]

@@ -92,3 +92,13 @@ def test_evidence_shows_raw_rows():
 def test_unknown_folder_lists_samples():
     with pytest.raises(service.ToolError, match="samples/01_clean_week"):
         service.check_payment_pack("no/such/folder")
+
+
+def test_report_lists_actions_taken():
+    run = service.check_payment_pack(str(SAMPLES / "02_mixed_week"))
+    before = service.write_payment_report(run["run_id"])["report_markdown"]
+    assert "Nothing has been paid." in before
+    pay = [i["ref"] for i in run["invoices"] if i["decision"] == "PAY"]
+    out = service.submit_payment_batch(run["run_id"], pay, run["payable_total"])
+    after = service.write_payment_report(run["run_id"])["report_markdown"]
+    assert out["bank_reference"] in after and "136762.00" in after and "Nothing has been paid" not in after

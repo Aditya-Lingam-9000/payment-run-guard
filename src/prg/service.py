@@ -174,11 +174,30 @@ def write_payment_report(run_id: str, notes: dict[str, str] | None = None, summa
                 why += f"<br>*Note:* {note}"
             lines.append(f"| {i['decision']} | {i['vendor_name'] or i['vendor_id']} | {i['invoice_number']} | "
                          f"{i['invoice_date']} | {i['total']} | {why} | {'; '.join(i['sources'])} |")
+        lines += ["", "## Actions", ""] + _action_lines(run_id, result)
     report = "\n".join(lines) + "\n"
     path = _run_dir(run_id) / "report.md"
     path.write_text(report)
     _log(run_id, "write_payment_report", {"path": str(path)})
     return {"report_markdown": report, "path": str(path)}
+
+
+def _action_lines(run_id: str, result: dict) -> list[str]:
+    """What was actually done in this run, from the action log (approved calls only reach the log)."""
+    done = actions(run_id)
+    out = []
+    for a in done:
+        if a["action"] == "submit_payment_batch":
+            out.append(f"- **Paid (mock bank):** {len(a['invoices'])} invoice(s), ₹{a['total']}, reference "
+                       f"`{a['reference']}`, to the verified accounts in vendors.csv.")
+        elif a["action"] == "send_vendor_queries":
+            out += [f"- **Query sent (mock outbox)** to {s['to']} about {', '.join(s['invoices'])}." for s in a["sent"]]
+        elif a["action"] == "place_on_hold":
+            out.append(f"- **Held by request:** {a['ref']}: {a['reason']}")
+    if not any(a["action"] == "submit_payment_batch" for a in done):
+        out.append("- **Nothing has been paid.**" if result["counts"]["pay"] else
+                   "- **Nothing has been paid:** no invoice is payable this week.")
+    return out
 
 
 def _same(key: str, inv: dict) -> bool:
