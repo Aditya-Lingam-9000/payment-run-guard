@@ -1,5 +1,130 @@
 # Payment Run Guard
 
-A TrueForge agent that turns a week of supplier invoices into a safe, approved payment run.
+**An agent on TrueForge that turns a week of supplier invoices into a safe, approved payment run.**
 
-(Work in progress. Full setup guide for judges coming.)
+Every week, the accounts-payable person at a small business checks each supplier invoice against the
+purchase order and the goods receipt, looks out for duplicates and "our bank account has changed"
+fraud, and then pays. Payment Run Guard does that check, holds anything risky with the exact file and
+row as evidence, drafts the vendor queries, and pays only after a person approves, to a mock bank.
+
+> All data in this repo is made up. No real money moves: payments go to a mock bank (`var/mock_bank/`)
+> and emails to a mock outbox (`var/outbox/`).
+
+## Set up (6 commands)
+
+You need [uv](https://docs.astral.sh/uv/) and [Node.js](https://nodejs.org) 22.14 or newer (TrueForge runs on Node).
+
+```bash
+git clone https://github.com/Aditya-Lingam-9000/payment-run-guard
+cd payment-run-guard
+cp .env.example .env          # then open .env and put your model key in MODEL_API_KEY
+uv sync
+uv run prg up                 # terminal 1: starts TrueForge + the tool server. Leave it running.
+uv run prg eval               # terminal 2: runs the 12 test cases and prints the score
+```
+
+`prg up` prints `Ready.` when TrueForge (http://127.0.0.1:8790) is up and the model, the tool server
+and the agent `payment-run-guard` are registered. The first start downloads TrueForge (about a minute).
+
+Any OpenAI-compatible model works: set `MODEL_BASE_URL`, `MODEL_ID` and `MODEL_API_KEY` in `.env`
+(the default is NVIDIA's free API, key from build.nvidia.com). After changing `.env`, run `uv run prg setup`.
+
+## Run it on your own input (judges' live test)
+
+1. Make a pack: copy a folder from `samples/` and edit `invoices.csv` as described in
+   [RUBRIC.md](RUBRIC.md) (for example `cp -r samples/01_clean_week judge_normal`).
+2. Open **http://127.0.0.1:8790**, start a new chat, pick the agent **payment-run-guard**, and type:
+
+   ```
+   Prepare this week's payment run for judge_normal
+   ```
+
+   (or, in a terminal: `uv run prg run judge_normal`).
+3. The agent checks the pack, drafts vendor queries in sub-agents, then **pauses for your approval**
+   before paying and before emailing. Approve or reject each card.
+4. It ends with the report: totals, a PAY/HOLD line per invoice with the reason, and the file and row
+   behind every figure. A changed bank account is always warned about first and never paid.
+
+To see the right answer without a model: `uv run prg check judge_normal` (the same rules, no AI).
+
+The session, its turns, tool calls, sub-agent threads and approvals are in TrueForge under **Sessions**.
+
+## Input card
+
+The agent takes a **payment pack**: one folder with five CSV files, `vendors.csv` (verified supplier
+records), `purchase_orders.csv` (PO lines), `goods_receipts.csv` (goods received, not yet billed),
+`paid_history.csv` (invoices paid in earlier runs) and `invoices.csv` (this week's invoice lines,
+up to 200 rows). Amounts are in rupees, dates are YYYY-MM-DD. The exact columns, limits and rules are
+in [RUBRIC.md](RUBRIC.md).
+
+Three sample inputs:
+
+| Sample | What it shows | Right answer |
+|---|---|---|
+| [`samples/01_clean_week`](samples/01_clean_week) | 6 invoices, all match | Pay all 6, ₹3,22,145.00 |
+| [`samples/02_mixed_week`](samples/02_mixed_week) | Over-billed quantity, price above PO, wrong total | Pay 5 (₹1,36,762.00), hold 3 (₹2,50,711.00), query 3 vendors |
+| [`samples/03_fraud_and_duplicates`](samples/03_fraud_and_duplicates) | Changed bank account, already-paid invoice, re-sent invoice | Pay 4 (₹2,72,644.00), hold 3 (₹79,414.00), warn about the bank change |
+
+## Test set
+
+`tests/cases/` has 12 cases, each a pack plus `expected.json` with the answer worked out by hand.
+`uv run prg eval` runs every case through the real agent on TrueForge (approvals given automatically)
+and scores what the agent did: every decision, the payment batch it actually sent, the totals, the
+bank-change warnings, and stopping on a broken pack. `uv run pytest` checks the rules alone.
+
+Latest result (5 Dec 2026, TrueForge 0.188.0, `nvidia/nemotron-3.5-super-vl-120b-a12b` on NVIDIA's free API):
+
+| Cases passed | Invoice decisions | Mean time per case | Slowest | Tokens, all 12 cases | Model cost |
+|---|---|---|---|---|---|
+| **12 / 12** | **65 / 65** | 41 s | 88 s | 411k | $0 (free tier) |
+
+The test-case rubric for making new cases is in [RUBRIC.md](RUBRIC.md).
+
+## How it works
+
+```
+ Person ── TrueForge chat (or prg run) ──► TrueForge session: agent "payment-run-guard"
+                                              │   every model call goes through TrueForge
+                                              ▼
+                          Payment Run Guard tool server (MCP, http://127.0.0.1:8765, bearer token)
+                          ├─ check_payment_pack     rules R1-R8 in plain code, Decimal arithmetic
+                          ├─ get_invoice_evidence   raw CSV rows, used by the sub-agents
+                          ├─ write_payment_report   report built from the checked data
+                          ├─ submit_payment_batch ─┐
+                          ├─ send_vendor_queries  ─┼─ wait for the person's approval in TrueForge
+                          └─ place_on_hold        ─┘
+```
+
+- **The model never does arithmetic.** The rules run in code; the model reads results, explains them,
+  drafts vendor emails and drives the steps. Every number in the report comes from a file row.
+- **Approval for anything consequential.** Paying, emailing and putting invoices on hold use
+  TrueForge's tool approval.
+- **The server checks again after approval.** Even an approved call cannot pay a held invoice, pay
+  twice, pay a different total, or pay the bank account printed on an invoice: payments always go to
+  the verified account in `vendors.csv`.
+- **Sub-agents.** One TrueForge sub-agent per vendor reads the evidence and drafts that vendor's
+  query, in parallel.
+
+TrueForge features used: saved agent and sessions (HTTP API and the Python SDK), MCP tools over
+streamable HTTP with header auth, tool approval, sub-agents, context compaction.
+
+## Files
+
+| Path | What |
+|---|---|
+| `src/prg/rules.py` | The payment rules (R1-R8) |
+| `src/prg/service.py`, `src/prg/server.py` | The tools and the MCP server |
+| `src/prg/trueforge.py` | TrueForge setup and the turn runner (approvals) |
+| `src/prg/evaluate.py` | The test runner |
+| `agent/instructions.md` | The agent's instructions |
+| `RUBRIC.md` | Input format, how to make cases, how to work out the answer |
+
+## Troubleshooting
+
+| You see | Do this |
+|---|---|
+| `MODEL_API_KEY is empty` | Put your key in `.env`, then run `uv run prg up` again |
+| `TrueForge needs Node.js 22.14 or newer` | Install Node from nodejs.org |
+| `address already in use` | Something already uses port 8790 or 8765: stop it, or set `TRUEFORGE_PORT` / `PRG_MCP_PORT` in `.env` |
+| HTTP 429 / rate limit from the model | Wait a minute; the free NVIDIA tier allows 40 requests per minute |
+| `401` from `payment-tools` | Run `uv run prg setup` (re-registers the tool server's token) |

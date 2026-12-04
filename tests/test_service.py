@@ -102,3 +102,12 @@ def test_report_lists_actions_taken():
     out = service.submit_payment_batch(run["run_id"], pay, run["payable_total"])
     after = service.write_payment_report(run["run_id"])["report_markdown"]
     assert out["bank_reference"] in after and "136762.00" in after and "Nothing has been paid" not in after
+
+
+def test_plan_lists_the_steps_for_this_pack():
+    mixed = service.check_payment_pack(str(SAMPLES / "02_mixed_week"))["plan"]
+    assert "3 vendor(s)" in mixed[0] and "submit_payment_batch" in mixed[1] and "136762.00" in mixed[1]
+    nothing = service.check_payment_pack(str(Path(__file__).parent / "cases" / "12_nothing_payable"))["plan"]
+    assert any("do not call submit_payment_batch" in step for step in nothing)
+    fraud = service.check_payment_pack(str(SAMPLES / "03_fraud_and_duplicates"))["plan"]
+    assert "V002" not in fraud[0]  # never query a vendor whose bank details changed

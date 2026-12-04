@@ -116,7 +116,40 @@ def check_payment_pack(pack: str) -> dict:
                                           "details", "sources") if inv[k] or k in ("reasons",)}
                      for inv in result["invoices"]],
         "reason_codes": rules.REASONS,
+        "plan": _plan(result),
     }
+
+
+QUERY_REASONS = {"R3", "R4", "R5", "R7"}
+
+
+def _plan(result: dict) -> list[str]:
+    """The steps for this pack, so the agent does not have to work them out."""
+    run_id = result["run_id"]
+    by_vendor: dict[str, list[str]] = {}
+    for i in result["invoices"]:
+        if i["decision"] == "HOLD" and QUERY_REASONS & set(i["reasons"]) and "R8" not in i["reasons"]:
+            by_vendor.setdefault(i["vendor_id"], []).append(i["ref"])
+    steps = []
+    if by_vendor:
+        steps.append(f"Vendor queries needed for {len(by_vendor)} vendor(s): "
+                     + "; ".join(f"{v}: {', '.join(r)}" for v, r in by_vendor.items())
+                     + ". Call create_sub_agent once per vendor, all in one message, to draft each email.")
+    pay = [i["ref"] for i in result["invoices"] if i["decision"] == "PAY"]
+    if pay:
+        steps.append(f"Call submit_payment_batch(run_id='{run_id}', invoices={pay}, "
+                     f"expected_total='{result['payable_total']}'). TrueForge shows the person the approval card.")
+    else:
+        steps.append("Nothing is payable: do not call submit_payment_batch.")
+    if by_vendor:
+        steps.append("Call send_vendor_queries once with all drafted emails. TrueForge shows the approval card.")
+    steps.append(f"Call write_payment_report(run_id='{run_id}', summary=..., notes=...).")
+    steps.append("Answer with the warnings first (if any), then report_markdown exactly as returned.")
+    return [f"{n}. {step}" for n, step in enumerate(steps, start=1)]
+
+
+NEXT = ("Continue with the plan from check_payment_pack. When payment and vendor queries are done (or rejected), "
+        "call write_payment_report, then answer with its report_markdown.")
 
 
 def get_invoice_evidence(run_id: str, invoice_ref: str) -> dict:
@@ -179,7 +212,8 @@ def write_payment_report(run_id: str, notes: dict[str, str] | None = None, summa
     path = _run_dir(run_id) / "report.md"
     path.write_text(report)
     _log(run_id, "write_payment_report", {"path": str(path)})
-    return {"report_markdown": report, "path": str(path)}
+    return {"report_markdown": report, "path": str(path),
+            "next_step": "Final answer now: the bank-change warnings first (if any), then this report_markdown exactly."}
 
 
 def _action_lines(run_id: str, result: dict) -> list[str]:
@@ -283,7 +317,8 @@ def submit_payment_batch(run_id: str, invoices: list[str], expected_total: str) 
                                           "file": str(path)})
     return {"bank_reference": reference, "invoices_paid": len(chosen), "transfers": len(transfers),
             "total": rules.money(total), "file": str(path),
-            "note": "Mock bank: no real money moved. Each vendor is paid at the account in vendors.csv."}
+            "note": "Mock bank: no real money moved. Each vendor is paid at the account in vendors.csv.",
+            "next_step": NEXT}
 
 
 def _vendor_master(folder: Path) -> dict[str, dict]:
@@ -330,4 +365,4 @@ def send_vendor_queries(run_id: str, queries: list[dict]) -> dict:
             f"To: {vendors[vid]['vendor_name']} <{to}>\nSubject: {subject}\nX-Invoices: {', '.join(refs)}\n\n{body}\n")
         sent.append({"message_id": message_id, "to": to, "invoices": refs})
     _log(run_id, "send_vendor_queries", {"sent": sent})
-    return {"sent": sent, "note": "Mock outbox: nothing left this machine.", "folder": str(outbox)}
+    return {"sent": sent, "note": "Mock outbox: nothing left this machine.", "folder": str(outbox), "next_step": NEXT}

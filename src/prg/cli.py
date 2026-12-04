@@ -3,6 +3,7 @@
     prg up                 start TrueForge + the tool server, register model, tools and agent (leave running)
     prg setup              register model, tools and agent again (after editing .env or agent/instructions.md)
     prg run <pack>         run the agent on one pack in this terminal (asks you before each approval)
+    prg eval [cases...]    run the test set through the agent and print the score
     prg check <pack>       the rules alone, no model (to check an answer by hand)
 """
 from __future__ import annotations
@@ -158,6 +159,9 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--port", type=int, default=int(os.environ.get("PRG_MCP_PORT", "8765")))
     r = sub.add_parser("run", help="run the agent on one pack in this terminal")
     r.add_argument("pack")
+    e = sub.add_parser("eval", help="run every test case through the agent and print the score")
+    e.add_argument("cases", nargs="*", help="only cases whose name contains one of these")
+    e.add_argument("--pause", type=float, default=5.0, help="seconds between cases (rate limits)")
     c = sub.add_parser("check", help="the rules alone, no model")
     c.add_argument("pack")
     args = parser.parse_args(argv)
@@ -176,6 +180,10 @@ def main(argv: list[str] | None = None) -> None:
         serve(port=args.port)
     elif args.command == "run":
         run(args.pack)
+    elif args.command == "eval":
+        from .evaluate import evaluate
+
+        evaluate(args.cases, pause=args.pause)
     elif args.command == "check":
         print(json.dumps(rules.run(service.resolve_pack(args.pack)), indent=2))
 
