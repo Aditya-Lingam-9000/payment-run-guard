@@ -1,0 +1,52 @@
+{
+  "case": "06_gst_and_rounding",
+  "description": "GST off by 0.27 and by exactly 1.00 pass; 18% charged where the PO says 12%, a mistyped taxable value, and GST off by 1.50 are R5.",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-118",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0461",
+      "decision": "HOLD",
+      "reasons": [
+        "R5"
+      ]
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "IB-7802",
+      "decision": "HOLD",
+      "reasons": [
+        "R5"
+      ]
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW-219",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0462",
+      "decision": "HOLD",
+      "reasons": [
+        "R5"
+      ]
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0115",
+      "decision": "PAY",
+      "reasons": []
+    }
+  ],
+  "payable_total": "79295.50",
+  "held_total": "115783.10",
+  "bank_change_vendors": []
+}

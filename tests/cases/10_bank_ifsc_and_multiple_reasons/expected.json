@@ -1,0 +1,51 @@
+{
+  "case": "10_bank_ifsc_and_multiple_reasons",
+  "description": "Only the IFSC changed (R8); price above PO and a wrong total on one invoice (R4+R5); over-billed quantity to a new account (R3+R8).",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0112",
+      "decision": "HOLD",
+      "reasons": [
+        "R8"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0461",
+      "decision": "HOLD",
+      "reasons": [
+        "R4",
+        "R5"
+      ]
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW-219",
+      "decision": "HOLD",
+      "reasons": [
+        "R3",
+        "R8"
+      ]
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "IB-7802",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-118",
+      "decision": "PAY",
+      "reasons": []
+    }
+  ],
+  "payable_total": "76405.00",
+  "held_total": "211524.40",
+  "bank_change_vendors": [
+    "V001",
+    "V005"
+  ]
+}

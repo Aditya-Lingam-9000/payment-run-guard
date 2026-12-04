@@ -1,0 +1,52 @@
+{
+  "case": "09_duplicate_lines_and_spellings",
+  "description": "A bolt line copied twice in one invoice; SGP-0461 and SGP/461 are the same number; KF-INV-0101 is paid KF-INV-101 with a leading zero: all R6.",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-118",
+      "decision": "HOLD",
+      "reasons": [
+        "R6"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0461",
+      "decision": "HOLD",
+      "reasons": [
+        "R6"
+      ]
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "IB-7802",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW-219",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-0101",
+      "decision": "HOLD",
+      "reasons": [
+        "R6"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0462",
+      "decision": "PAY",
+      "reasons": []
+    }
+  ],
+  "payable_total": "96937.00",
+  "held_total": "133404.00",
+  "bank_change_vendors": []
+}

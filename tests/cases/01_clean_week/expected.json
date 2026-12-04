@@ -1,0 +1,46 @@
+{
+  "case": "01_clean_week",
+  "description": "Normal week: six invoices (one with two lines), all match their PO and receipt.",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0112",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-118",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0461",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "IB-7802",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW-219",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0462",
+      "decision": "PAY",
+      "reasons": []
+    }
+  ],
+  "payable_total": "322145.00",
+  "held_total": "0.00",
+  "bank_change_vendors": []
+}

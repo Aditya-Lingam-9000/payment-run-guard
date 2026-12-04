@@ -1,0 +1,50 @@
+{
+  "case": "08_partial_receipts",
+  "description": "500 rods received in two receipts: invoices for 300 and 200 pass, the 250 in between does not (R3); 10 more bearings than received (R3).",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0115",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0116",
+      "decision": "HOLD",
+      "reasons": [
+        "R3"
+      ]
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0117",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "IB-7802",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "IB-7803",
+      "decision": "HOLD",
+      "reasons": [
+        "R3"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0461",
+      "decision": "PAY",
+      "reasons": []
+    }
+  ],
+  "payable_total": "121073.00",
+  "held_total": "23836.00",
+  "bank_change_vendors": []
+}

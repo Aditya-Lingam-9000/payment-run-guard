@@ -1,0 +1,46 @@
+{
+  "case": "04_missing_fields",
+  "description": "Blank quantity on one line, a price written in words, a blank invoice date: each is held (R1), never guessed.",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-118",
+      "decision": "HOLD",
+      "reasons": [
+        "R1"
+      ]
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW-219",
+      "decision": "HOLD",
+      "reasons": [
+        "R1"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0461",
+      "decision": "HOLD",
+      "reasons": [
+        "R1"
+      ]
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "IB-7802",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0462",
+      "decision": "PAY",
+      "reasons": []
+    }
+  ],
+  "payable_total": "79591.00",
+  "held_total": "85024.00",
+  "bank_change_vendors": []
+}

@@ -1,0 +1,54 @@
+{
+  "case": "05_unknown_vendor_or_po",
+  "description": "Unknown vendor V009, a PO that belongs to another vendor, an item not on the PO, a PO that does not exist: all R2.",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V009",
+      "invoice_number": "NB-0007",
+      "decision": "HOLD",
+      "reasons": [
+        "R2"
+      ]
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-122",
+      "decision": "HOLD",
+      "reasons": [
+        "R2"
+      ]
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "IB-7805",
+      "decision": "HOLD",
+      "reasons": [
+        "R2"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0461",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW-219",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0119",
+      "decision": "HOLD",
+      "reasons": [
+        "R2"
+      ]
+    }
+  ],
+  "payable_total": "51394.00",
+  "held_total": "30157.00",
+  "bank_change_vendors": []
+}

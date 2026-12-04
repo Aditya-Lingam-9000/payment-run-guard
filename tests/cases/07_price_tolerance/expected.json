@@ -1,0 +1,50 @@
+{
+  "case": "07_price_tolerance",
+  "description": "Prices exactly 2% above PO pass (147.90, 76.50), a lower price passes, 38.77 and 265.21 are just over 2% (R4).",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V004",
+      "invoice_number": "IB-7802",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0461",
+      "decision": "HOLD",
+      "reasons": [
+        "R4"
+      ]
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-118",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW-219",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0115",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0462",
+      "decision": "HOLD",
+      "reasons": [
+        "R4"
+      ]
+    }
+  ],
+  "payable_total": "139151.50",
+  "held_total": "72291.66",
+  "bank_change_vendors": []
+}

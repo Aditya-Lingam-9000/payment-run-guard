@@ -1,0 +1,60 @@
+{
+  "case": "03_fraud_and_duplicates",
+  "description": "Konkan Fasteners invoice asks for payment to a new bank account (R8); IB-7781 was already paid (R6); MRW-226 repeats paid MRW-212's amount and date under a new number (R7).",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0112",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-118",
+      "decision": "HOLD",
+      "reasons": [
+        "R8"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0461",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "ib-7781",
+      "decision": "HOLD",
+      "reasons": [
+        "R6"
+      ]
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW-226",
+      "decision": "HOLD",
+      "reasons": [
+        "R7"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0462",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0115",
+      "decision": "PAY",
+      "reasons": []
+    }
+  ],
+  "payable_total": "272644.00",
+  "held_total": "79414.00",
+  "bank_change_vendors": [
+    "V002"
+  ]
+}

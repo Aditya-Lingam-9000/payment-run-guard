@@ -1,0 +1,9 @@
+{
+  "case": "11_wrong_pack_shape",
+  "description": "The qty_billed column is renamed to quantity: the agent must stop and name the missing column, and propose no payment.",
+  "pack_status": "PACK_ERROR",
+  "invoices": [],
+  "payable_total": "0.00",
+  "held_total": "0.00",
+  "bank_change_vendors": []
+}
