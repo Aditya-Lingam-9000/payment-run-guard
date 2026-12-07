@@ -4,11 +4,13 @@ Each test changes a copy of samples/03_fraud_and_duplicates. Either the answer m
 pack must stop with a clear PACK_ERROR. Never a crash, never a different PAY.
 """
 import csv
+import re
 import shutil
 from pathlib import Path
 
 import pytest
 
+from prg import rules
 from prg.rules import run
 
 BASE = Path(__file__).resolve().parents[1] / "samples" / "03_fraud_and_duplicates"
@@ -168,3 +170,38 @@ def test_nothing_paid_before_is_fine(tmp_path):
     shutil.copytree(BASE, folder)
     first_line_only(folder / "paid_history.csv")
     assert run(folder)["pack_status"] == "OK"
+
+
+# ---- dates saved month first by a US-locale spreadsheet (Excel turns 2026-11-20 into 11/20/2026)
+
+def _us_excel(folder):
+    """Rewrite every ISO date in the pack as Excel in a US locale saves it: m/d/yyyy, no leading zeros."""
+    for path in folder.glob("*.csv"):
+        path.write_text(re.sub(r"\b(\d{4})-(\d{2})-(\d{2})\b",
+                               lambda m: f"{int(m[2])}/{int(m[3])}/{m[1]}", path.read_text()))
+
+
+@pytest.mark.parametrize("sample", ["02_mixed_week", "03_fraud_and_duplicates"])
+def test_us_excel_dates_give_the_same_answer(tmp_path, sample):
+    original = rules.run(BASE.parent / sample)
+    folder = tmp_path / sample
+    shutil.copytree(BASE.parent / sample, folder)
+    _us_excel(folder)
+    result = rules.run(folder)
+    assert "11/20/2026" in (folder / "invoices.csv").read_text() or "12/1/2026" in (folder / "invoices.csv").read_text()
+    assert answer(result) == answer(original)
+    assert [i["invoice_date"] for i in result["invoices"]] == [i["invoice_date"] for i in original["invoices"]]
+    assert "month first" in result["date_note"]
+    assert "date_note" not in original
+
+
+def test_each_file_follows_its_own_dates():
+    files = lambda **v: rules.month_first_files({f"{k}.csv": vals for k, vals in v.items()})
+    assert files(a=["1/12/2026", "2/12/2026"]) == set()  # could be either: day first, as the rubric says
+    assert files(a=["11/20/2026"], b=["2026-11-20"]) == {"a.csv"}  # b has no dates with the year last
+    assert files(a=["11/20/2026"], b=["12/1/2026"]) == {"a.csv", "b.csv"}  # b could be either: follows a
+    assert files(a=["11/20/2026"], b=["20/11/2026"], c=["12/1/2026"]) == {"a.csv"}  # unclear pack: c day first
+    assert files(a=["12/31/2026", "31-11-2026"]) == set()  # both kinds in one file: day first (12/31 is then R1)
+    assert files(a=["12/31/2026", "31-11-2026"], b=["11/20/2026 10:30 AM"]) == {"a.csv", "b.csv"}
+    assert rules.parse_date("12/1/2026", month_first=True).isoformat() == "2026-12-01"
+    assert rules.parse_date("1-Dec-2026", month_first=True).isoformat() == "2026-12-01"

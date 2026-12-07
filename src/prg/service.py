@@ -172,6 +172,7 @@ def check_payment_pack(pack: str) -> dict:
         "run_id": run_id,
         "pack_status": "OK",
         "warnings": warnings,
+        **({"date_note": result["date_note"]} if "date_note" in result else {}),
         "payable_total": result["payable_total"],
         "held_total": result["held_total"],
         **({"already_paid_total": result["already_paid_total"]} if "already_paid_total" in result else {}),
@@ -305,6 +306,8 @@ def write_payment_report(run_id: str, notes: dict[str, str] | None = None, summa
             lines.append("")
         if summary:
             lines += [summary.strip(), ""]
+        if result.get("date_note"):
+            lines += [f"*{result['date_note']}*", ""]
         c = result["counts"]
         lines += ["| | Invoices | Amount (₹) |", "|---|---:|---:|",
                   f"| **Pay** | {c['pay']} | {result['payable_total']} |",

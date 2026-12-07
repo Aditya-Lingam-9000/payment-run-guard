@@ -53,8 +53,9 @@ After changing `.env`, run `uv run prg setup` in a second terminal (no need to r
    reason and next step, the invoices to pay, and the file and row behind every figure. An invoice whose bank account changed
    is held and never paid.
 
-To see the rules' answer without a model: `uv run prg check judge_normal` (the same rule code the
-agent's tool runs, no AI). [RUBRIC.md](RUBRIC.md) explains how to work it out by hand.
+To see the rules' answer without a model: `uv run prg check judge_normal` prints the totals and every
+invoice with its decision and reasons (the same rule code the agent's tool runs, no AI; `--json` for
+the full result). [RUBRIC.md](RUBRIC.md) explains how to work it out by hand.
 
 Running the same folder again never pays or emails twice: the mock bank and the outbox remember. The
 second report lists what an earlier run already paid (with its bank reference) and which vendors were

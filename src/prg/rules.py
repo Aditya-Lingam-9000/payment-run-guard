@@ -19,6 +19,8 @@ MAX_INVOICE_ROWS = 200
 MAX_REFERENCE_ROWS = 500
 CENT = Decimal("0.01")
 
+DATE_COLUMNS = {"invoices.csv": ["invoice_date"], "goods_receipts.csv": ["received_date"],
+                "paid_history.csv": ["invoice_date", "paid_on"]}
 FILES = {
     "vendors.csv": ["vendor_id", "vendor_name", "bank_account", "ifsc"],
     "purchase_orders.csv": ["po_number", "vendor_id", "item_code", "qty_ordered", "unit_price", "gst_rate"],
@@ -82,20 +84,47 @@ MONTHS = {m: n for n, m in enumerate(["JAN", "FEB", "MAR", "APR", "MAY", "JUN",
                                         "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"], start=1)}
 
 
-def parse_date(text: str) -> date | None:
+TIME_SUFFIX = r"\s+\d{1,2}:\d{2}(:\d{2})?(\s*[AaPp][Mm])?$"
+NUMERIC_YEAR_LAST = r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})"
+
+
+def parse_date(text: str, month_first: bool = False) -> date | None:
     """YYYY-MM-DD (or with / or .), or day first as spreadsheets in India save it: 01-12-2026, 1/12/26,
-    01.12.2026, 1-Dec-2026, 1 Dec 26. A time after the date (05/12/2026 10:30) is ignored. None if invalid."""
-    text = re.sub(r"\s+\d{1,2}:\d{2}(:\d{2})?(\s*[AaPp][Mm])?$", "", text.strip())
+    01.12.2026, 1-Dec-2026, 1 Dec 26. A time after the date (05/12/2026 10:30) is ignored. None if invalid.
+    month_first: the pack was saved by a US-locale spreadsheet (11/20/2026), see month_first_pack()."""
+    text = re.sub(TIME_SUFFIX, "", text.strip())
     try:
         if m := re.fullmatch(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", text):
             return date(int(m[1]), int(m[2]), int(m[3]))
-        if m := re.fullmatch(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})", text):
-            return date(_year(m[3]), int(m[2]), int(m[1]))
+        if m := re.fullmatch(NUMERIC_YEAR_LAST, text):
+            first, second = int(m[1]), int(m[2])
+            return date(_year(m[3]), first, second) if month_first else date(_year(m[3]), second, first)
         if m := re.fullmatch(r"(\d{1,2})[- ]([A-Za-z]{3})[A-Za-z]*[- ,]+(\d{2}|\d{4})", text):
             return date(_year(m[3]), MONTHS[m[2].upper()], int(m[1])) if m[2].upper() in MONTHS else None
     except ValueError:
         return None
     return None
+
+
+def date_order(values: list[str]) -> str:
+    """How one file's dates with the year last are written: "M" month first (a US-locale spreadsheet
+    saves 11/20/2026), "D" day first (20/11/2026), "?" when they could be either or show both, "-" none."""
+    month = day = seen = False
+    for value in values:
+        if m := re.fullmatch(NUMERIC_YEAR_LAST, re.sub(TIME_SUFFIX, "", value.strip())):
+            first, second, seen = int(m[1]), int(m[2]), True
+            month |= first <= 12 < second
+            day |= second <= 12 < first
+    return "M" if month and not day else "D" if day and not month else "?" if seen else "-"
+
+
+def month_first_files(values_by_file: dict[str, list[str]]) -> set[str]:
+    """The files whose dates are read month first. A spreadsheet saves each file in its own locale, so each
+    file follows its own dates; a file whose dates could be either follows the other files (month first
+    only if some file is clearly month first and none clearly day first). The default is day first."""
+    orders = {name: date_order(values) for name, values in values_by_file.items()}
+    default = "M" if "M" in orders.values() and "D" not in orders.values() else "D"
+    return {name for name, order in orders.items() if (order if order != "?" else default) == "M"}  # "-": no such dates
 
 
 def _year(text: str) -> int:
@@ -221,6 +250,7 @@ class Pack:
     receipts: list[Receipt]
     paid: list[Paid]
     invoice_rows: list[tuple[int, dict[str, str]]]
+    month_first: set[str] = field(default_factory=set)  # files whose dates a US-locale spreadsheet saved month first
 
 
 def _read(folder: Path, name: str, problems: list[str]) -> list[tuple[int, dict[str, str]]] | None:
@@ -255,6 +285,8 @@ def load_pack(folder: str | Path) -> Pack:
     raw = {name: _read(folder, name, problems) for name in FILES}
     if problems:
         raise PackError(problems)
+    month_first = month_first_files({name: [v[c] for _, v in raw[name] for c in columns]
+                                     for name, columns in DATE_COLUMNS.items()})
 
     def need(name: str, row: int, field_name: str, value: str, kind: str = "text"):
         if not value:
@@ -266,7 +298,7 @@ def load_pack(folder: str | Path) -> Pack:
                 problems.append(f"{name} row {row}: {field_name} '{value}' is not a number")
             return parsed
         if kind == "date":
-            parsed = parse_date(value)
+            parsed = parse_date(value, name in month_first)
             if parsed is None:
                 problems.append(f"{name} row {row}: {field_name} '{value}' is not a date (use YYYY-MM-DD or DD-MM-YYYY)")
             return parsed
@@ -327,7 +359,7 @@ def load_pack(folder: str | Path) -> Pack:
         problems.append("invoices.csv has no invoice rows")
     if problems:
         raise PackError(problems)
-    return Pack(folder, vendors, po_lines, po_vendor, receipts, paid, raw["invoices.csv"])
+    return Pack(folder, vendors, po_lines, po_vendor, receipts, paid, raw["invoices.csv"], month_first)
 
 
 # ---------------------------------------------------------------- checking
@@ -387,7 +419,7 @@ class Invoice:
 NUMERIC = ["qty_billed", "unit_price", "taxable_value", "gst_rate", "gst_amount", "total_amount"]
 
 
-def _parse_line(row: int, raw: dict[str, str]) -> Line:
+def _parse_line(row: int, raw: dict[str, str], month_first: bool = False) -> Line:
     line = Line(row, raw, raw["vendor_id"], raw["invoice_number"])
     for name in FILES["invoices.csv"]:
         if not raw[name]:
@@ -402,7 +434,7 @@ def _parse_line(row: int, raw: dict[str, str]) -> Line:
             else:
                 line.values[name] = value
     if raw["invoice_date"]:
-        line.invoice_date = parse_date(raw["invoice_date"])
+        line.invoice_date = parse_date(raw["invoice_date"], month_first)
         if line.invoice_date is None:
             line.flag("R1", f"invoices.csv row {row}: invoice_date '{raw['invoice_date']}' is not a date (use YYYY-MM-DD or DD-MM-YYYY)")
     for name in ("qty_billed", "unit_price"):
@@ -416,7 +448,7 @@ def check_pack(pack: Pack) -> dict:
     # Group rows into invoices by vendor and normalised number, in order of first appearance.
     invoices: dict[tuple[str, str], Invoice] = {}
     for row, raw in pack.invoice_rows:
-        line = _parse_line(row, raw)
+        line = _parse_line(row, raw, "invoices.csv" in pack.month_first)
         norm = normalise_invoice_number(line.invoice_number)
         key = (line.vendor_id, norm) if line.vendor_id and norm else ("?", f"row-{row}")
         if key not in invoices:
@@ -446,7 +478,7 @@ def check_pack(pack: Pack) -> dict:
                 limit = ln.po_line.unit_price * PRICE_TOLERANCE
                 if v["unit_price"] > limit:
                     ln.flag("R4", f"invoices.csv row {ln.row}: unit price {v['unit_price']} is above the PO price "
-                                  f"{ln.po_line.unit_price} + 2% = {money(limit)} (purchase_orders.csv row {ln.po_line.row})")
+                                  f"{ln.po_line.unit_price} + 2% = {qty(limit)} (purchase_orders.csv row {ln.po_line.row})")
             if {"qty_billed", "unit_price", "taxable_value"} <= v.keys():
                 expected = v["qty_billed"] * v["unit_price"]
                 if abs(v["taxable_value"] - expected) > TOLERANCE:
@@ -570,7 +602,12 @@ def check_pack(pack: Pack) -> dict:
         "bank_change_vendors": sorted(bank_changed),
         "counts": {"invoices": len(results), "pay": sum(r["decision"] == "PAY" for r in results),
                    "hold": sum(r["decision"] == "HOLD" for r in results)},
+        **({"date_note": MONTH_FIRST_NOTE.format(files=", ".join(sorted(pack.month_first)))} if pack.month_first else {}),
     }
+
+
+MONTH_FIRST_NOTE = ("Dates in {files} are written month first, as a US-locale spreadsheet saves them "
+                    "(11/20/2026 = 20 Nov 2026), so they were read month first.")
 
 
 def _source_order(source: str) -> tuple[str, int]:

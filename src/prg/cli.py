@@ -75,6 +75,27 @@ def _wait(url: str, seconds: int, proc: subprocess.Popen, name: str) -> None:
     raise SystemExit(f"{name} did not start within {seconds} s ({url}).")
 
 
+def check_text(result: dict) -> str:
+    """The rules' answer for a pack, readable in a terminal: totals, then each invoice with its reasons."""
+    lines = [f"Pack: {result['pack']}", "The rules alone (no model): the same code the agent's tool runs.", ""]
+    if result["pack_status"] != "OK":
+        return "\n".join(lines + ["PACK ERROR: no payment is proposed.", *[f"  - {p}" for p in result["problems"]]])
+    c = result["counts"]
+    lines += [f"PAY   {c['pay']:>3} invoice(s)   ₹{result['payable_total']}",
+              f"HOLD  {c['hold']:>3} invoice(s)   ₹{result['held_total']}", ""]
+    lines += [f"BANK DETAILS CHANGED: {v} (held, never paid)" for v in result.get("bank_change_vendors", [])]
+    if result.get("date_note"):
+        lines += ["", result["date_note"]]
+    rows = sorted(result["invoices"], key=lambda i: (i["decision"] != "HOLD", i["vendor_id"], i["invoice_number"]))
+    width = max([len(i["invoice_number"]) for i in rows] + [7])
+    lines += ["", f"{'':4}  {'Vendor':6}  {'Invoice':{width}}  {'Total':>12}  Reasons"]
+    for i in rows:
+        lines.append(f"{i['decision']:4}  {i['vendor_id']:6}  {i['invoice_number']:{width}}  {i['total']:>12}  "
+                     f"{' '.join(i['reasons']) or '-'}")
+        lines += [f"{'':6}{d}" for d in i["details"]]
+    return "\n".join(lines)
+
+
 def up() -> None:
     if not ENV_FILE.is_file():
         raise SystemExit("No .env file. Run: cp .env.example .env   then put your model key in it.")
@@ -199,6 +220,7 @@ def main(argv: list[str] | None = None) -> None:
     e.add_argument("--pause", type=float, default=5.0, help="seconds between cases (rate limits)")
     c = sub.add_parser("check", help="the rules alone, no model")
     c.add_argument("pack")
+    c.add_argument("--json", action="store_true", help="print the full result as JSON")
     sub.add_parser("reset", help="forget past runs, mock payments and mock emails (TrueForge sessions stay)")
     g = sub.add_parser("guard", help="start only the model guard (prg up does this for you)")
     g.add_argument("--port", type=int, default=int(os.environ.get("PRG_GUARD_PORT", "8766")))
@@ -223,7 +245,8 @@ def main(argv: list[str] | None = None) -> None:
 
         evaluate(args.cases, pause=args.pause)
     elif args.command == "check":
-        print(json.dumps(rules.run(service.resolve_pack(args.pack)), indent=2))
+        result = rules.run(service.resolve_pack(args.pack))
+        print(json.dumps(result, indent=2) if args.json else check_text(result))
     elif args.command == "reset":
         reset()
     elif args.command == "guard":

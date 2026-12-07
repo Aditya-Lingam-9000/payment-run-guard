@@ -33,3 +33,18 @@ def test_reset_clears_mock_systems_only(tmp_path, monkeypatch):
         (tmp_path / name).mkdir(parents=True)
     cli.reset()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["eval", "trueforge"]
+
+
+def test_check_text_lists_every_invoice_held_first():
+    from prg import rules, service
+    text = cli.check_text(rules.run(service.HOME / "samples" / "03_fraud_and_duplicates"))
+    assert "PAY     4 invoice(s)   ₹272644.00" in text and "HOLD    3 invoice(s)   ₹79414.00" in text
+    assert "BANK DETAILS CHANGED: V002" in text
+    rows = [line.split()[0] for line in text.splitlines() if line.startswith(("PAY ", "HOLD "))][2:]
+    assert rows == ["HOLD"] * 3 + ["PAY"] * 4
+
+
+def test_check_text_pack_error():
+    from prg import rules, service
+    text = cli.check_text(rules.run(service.HOME / "tests" / "cases" / "11_wrong_pack_shape"))
+    assert "PACK ERROR" in text and "qty_billed" in text
