@@ -112,15 +112,48 @@ def check_payment_pack(pack: str) -> dict:
         "payable_total": result["payable_total"],
         "held_total": result["held_total"],
         "counts": result["counts"],
-        "invoices": [{k: inv[k] for k in ("ref", "vendor_name", "invoice_date", "total", "decision", "reasons",
-                                          "details", "sources") if inv[k] or k in ("reasons",)}
-                     for inv in result["invoices"]],
+        **_invoice_lists(result["invoices"]),
         "reason_codes": rules.REASONS,
         "plan": _plan(result),
     }
 
 
 QUERY_REASONS = {"R3", "R4", "R5", "R7"}
+ALL_PAY = "ALL_PAY"  # submit_payment_batch: every PAY invoice of the run (for big packs)
+CHAT_PAY_ROWS = 25  # above this, the chat report gives the to-pay count and total and points to the file
+
+
+def _invoice_lists(invoices: list[dict]) -> dict:
+    """Every invoice in full, or for a big pack (TrueForge cuts tool results above 24,000 characters) the HOLD
+    invoices in full and the PAY invoices as "ref total" only."""
+    def full(inv: dict) -> dict:
+        return {**{k: inv[k] for k in ("ref", "vendor_name", "invoice_date", "total", "decision", "reasons", "details")
+                   if inv[k] or k == "reasons"}, "sources": compact_sources(inv["sources"])}
+    pay = [i for i in invoices if i["decision"] == "PAY"]
+    if len(pay) <= CHAT_PAY_ROWS:
+        return {"invoices": [full(i) for i in invoices]}
+    return {"invoices": [full(i) for i in invoices if i["decision"] == "HOLD"],
+            "pay_invoices": [f"{i['ref']} {i['total']}" for i in pay],
+            "note": f"Big pack: the {len(pay)} PAY invoices are listed as 'ref total' only; all match PO and receipt. "
+                    "get_invoice_evidence gives the rows behind any of them."}
+
+
+def compact_sources(sources: list[str]) -> str:
+    """["invoices.csv row 2", "invoices.csv row 3", "goods_receipts.csv row 7"] -> "invoices.csv rows 2-3; goods_receipts.csv row 7"."""
+    rows: dict[str, list[int]] = {}
+    for source in sources:
+        name, _, row = source.rpartition(" row ")
+        rows.setdefault(name, []).append(int(row))
+    parts = []
+    for name, numbers in rows.items():
+        numbers = sorted(set(numbers))
+        spans, start = [], numbers[0]
+        for prev, cur in zip(numbers, numbers[1:] + [None]):
+            if cur != prev + 1 if cur is not None else True:
+                spans.append(str(start) if start == prev else f"{start}-{prev}")
+                start = cur
+        parts.append(f"{name} row{'s' if len(numbers) > 1 else ''} {', '.join(spans)}")
+    return "; ".join(parts)
 
 
 def _plan(result: dict) -> list[str]:
@@ -137,7 +170,8 @@ def _plan(result: dict) -> list[str]:
                      + ". Call create_sub_agent once per vendor, all in one message, to draft each email.")
     pay = [i["ref"] for i in result["invoices"] if i["decision"] == "PAY"]
     if pay:
-        steps.append(f"Call submit_payment_batch(run_id='{run_id}', invoices={pay}, "
+        listed = pay if len(pay) <= CHAT_PAY_ROWS else [ALL_PAY]
+        steps.append(f"Call submit_payment_batch(run_id='{run_id}', invoices={listed}, "
                      f"expected_total='{result['payable_total']}'). TrueForge shows the person the approval card.")
     else:
         steps.append("Nothing is payable: do not call submit_payment_batch.")
@@ -161,16 +195,11 @@ def get_invoice_evidence(run_id: str, invoice_ref: str) -> dict:
     for source in inv["sources"]:
         name, _, row = source.rpartition(" row ")
         wanted.setdefault(name, set()).add(int(row))
-    vendor_rows = {name: set() for name in ["vendors.csv"]}
     evidence: dict[str, list[dict]] = {}
-    for name in list(wanted) + list(vendor_rows):
-        with open(folder / name, newline="", encoding="utf-8-sig") as f:
-            reader = csv.reader(f)
-            header = [h.strip().lower() for h in next(reader)]
-            for row_no, values in enumerate(reader, start=2):
-                record = dict(zip(header, (v.strip() for v in values)))
-                if row_no in wanted.get(name, set()) or (name == "vendors.csv" and record.get("vendor_id") == inv["vendor_id"]):
-                    evidence.setdefault(name, []).append({"row": row_no, **record})
+    for name in sorted(set(wanted) | {"vendors.csv"}):
+        for row_no, record in rules.read_records(folder / name):
+            if row_no in wanted.get(name, set()) or (name == "vendors.csv" and record.get("vendor_id") == inv["vendor_id"]):
+                evidence.setdefault(name, []).append({"row": row_no, **record})
     return {"ref": inv["ref"], "decision": inv["decision"], "reasons": inv["reasons"], "details": inv["details"],
             "evidence": evidence}
 
@@ -182,6 +211,7 @@ def write_payment_report(run_id: str, notes: dict[str, str] | None = None, summa
     for key in notes:
         _find(result, key)
     lines = [f"# Payment run {run_id}", "", f"Pack: `{result['pack']}`", ""]
+    short_at = None
     if result["pack_status"] != "OK":
         lines += ["**The pack could not be checked. No payment is proposed.**", ""]
         lines += [f"- {p}" for p in result["problems"]]
@@ -198,20 +228,38 @@ def write_payment_report(run_id: str, notes: dict[str, str] | None = None, summa
         lines += ["| | Invoices | Amount (₹) |", "|---|---:|---:|",
                   f"| **Pay** | {c['pay']} | {result['payable_total']} |",
                   f"| **Hold** | {c['hold']} | {result['held_total']} |", ""]
-        lines += ["## Invoices", "", "| Decision | Vendor | Invoice | Date | Amount (₹) | Why | Sources |",
-                  "|---|---|---|---|---:|---|---|"]
-        for i in result["invoices"]:
-            why = "<br>".join(i["details"]) if i["details"] else "PO, receipt and amounts match"
-            note = notes.get(i["ref"]) or next((v for k, v in notes.items() if _same(k, i)), "")
-            if note:
-                why += f"<br>*Note:* {note}"
-            lines.append(f"| {i['decision']} | {i['vendor_name'] or i['vendor_id']} | {i['invoice_number']} | "
-                         f"{i['invoice_date']} | {i['total']} | {why} | {'; '.join(i['sources'])} |")
+        held = [i for i in result["invoices"] if i["decision"] == "HOLD"]
+        if held:
+            lines += [f"## Held ({len(held)})", "", "| Vendor | Invoice | Date | Amount (₹) | Why | Sources |",
+                      "|---|---|---|---:|---|---|"]
+            for i in held:
+                why = "<br>".join(i["details"])
+                note = notes.get(i["ref"]) or next((v for k, v in notes.items() if _same(k, i)), "")
+                if note:
+                    why += f"<br>*Next step:* {note}"
+                lines.append(f"| {i['vendor_name'] or i['vendor_id']} | {i['invoice_number']} | {i['invoice_date']} | "
+                             f"{i['total']} | {why} | {compact_sources(i['sources'])} |")
+            lines.append("")
+        pay = [i for i in result["invoices"] if i["decision"] == "PAY"]
+        if pay:
+            lines += [f"## To pay ({len(pay)}): PO, goods receipt and amounts all match", ""]
+            pay_table = ["| Vendor | Invoice | Amount (₹) | Sources |", "|---|---|---:|---|"] + [
+                f"| {i['vendor_name'] or i['vendor_id']} | {i['invoice_number']} | {i['total']} | "
+                f"{compact_sources(i['sources'])} |" for i in pay]
+            if len(pay) > CHAT_PAY_ROWS:
+                short_at = len(lines)
+            lines += pay_table
         lines += ["", "## Actions", ""] + _action_lines(run_id, result)
     report = "\n".join(lines) + "\n"
     path = _run_dir(run_id) / "report.md"
     path.write_text(report)
     _log(run_id, "write_payment_report", {"path": str(path)})
+    if short_at is not None:  # a long table is unreadable in chat and too long for the model to repeat
+        n = result["counts"]["pay"]
+        tail = lines[short_at + 2 + n:]
+        lines = lines[:short_at] + [f"{n} invoices, ₹{result['payable_total']}. The full list, with the file and "
+                                    f"row behind each invoice, is in `{path}`."] + tail
+        report = "\n".join(lines) + "\n"
     return {"report_markdown": report, "path": str(path),
             "next_step": "Final answer now: the bank-change warnings first (if any), then this report_markdown exactly."}
 
@@ -275,6 +323,10 @@ def submit_payment_batch(run_id: str, invoices: list[str], expected_total: str) 
         raise ToolError("this pack could not be checked; nothing can be paid")
     if not invoices:
         raise ToolError("the batch is empty; if nothing is payable, do not submit a batch")
+    if [i.strip().upper() for i in invoices] == [ALL_PAY]:
+        invoices = [i["ref"] for i in result["invoices"] if i["decision"] == "PAY" and not _submitted(run_id, i["ref"])]
+        if not invoices:
+            raise ToolError("no PAY invoice is left to pay in this run")
     chosen, problems = [], []
     for item in invoices:
         inv = _find(result, item)
@@ -322,11 +374,7 @@ def submit_payment_batch(run_id: str, invoices: list[str], expected_total: str) 
 
 
 def _vendor_master(folder: Path) -> dict[str, dict]:
-    with open(folder / "vendors.csv", newline="", encoding="utf-8-sig") as f:
-        reader = csv.reader(f)
-        header = [h.strip().lower() for h in next(reader)]
-        rows = [dict(zip(header, (v.strip() for v in values))) for values in reader if any(values)]
-    return {r["vendor_id"]: r for r in rows}
+    return {r["vendor_id"]: r for _, r in rules.read_records(folder / "vendors.csv")}
 
 
 def send_vendor_queries(run_id: str, queries: list[dict]) -> dict:

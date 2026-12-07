@@ -111,8 +111,9 @@ def score_case(case: Path, turn: TurnResult, runs: list[Path]) -> dict:
 
 def evaluate(selected: list[str] | None = None, pause: float = 5.0, retries: int = 1) -> dict:
     cases = sorted(p for p in CASES_DIR.iterdir() if p.is_dir() and (p / "expected.json").is_file())
-    if selected:
-        cases = [c for c in cases if any(s in c.name for s in selected)]
+    if selected:  # a name part of a case in tests/cases, or the path of any folder with an expected.json
+        paths = [Path(s).resolve() for s in selected if (Path(s) / "expected.json").is_file()]
+        cases = [c for c in cases if any(s in c.name for s in selected)] + paths
     out_dir = service.VAR / "eval" / datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir.mkdir(parents=True, exist_ok=True)
     rows = []

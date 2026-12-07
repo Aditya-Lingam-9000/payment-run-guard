@@ -19,7 +19,7 @@ def test_check_then_pay_exactly_the_pay_invoices(tmp_path):
     out = service.submit_payment_batch(run["run_id"], pay, run["payable_total"])
     assert out["total"] == "136762.00" and out["invoices_paid"] == 5 and out["transfers"] == 4
     bank_file = Path(out["file"]).read_text()
-    assert "50100012345601" in bank_file  # Deccan Steel's verified account
+    assert "31234560101" in bank_file  # Deccan Steel's verified account
 
 
 def test_hold_invoice_is_never_paid():
@@ -44,7 +44,7 @@ def test_bank_change_is_warned_and_paid_to_master_account_never():
     assert run["warnings"] and "Konkan Fasteners" in run["warnings"][0]
     pay = [i["ref"] for i in run["invoices"] if i["decision"] == "PAY"]
     out = service.submit_payment_batch(run["run_id"], pay, run["payable_total"])
-    assert "50100099887766" not in Path(out["file"]).read_text()
+    assert "39988776600" not in Path(out["file"]).read_text()
 
 
 def test_place_on_hold_only_tightens():
@@ -111,3 +111,30 @@ def test_plan_lists_the_steps_for_this_pack():
     assert any("do not call submit_payment_batch" in step for step in nothing)
     fraud = service.check_payment_pack(str(SAMPLES / "03_fraud_and_duplicates"))["plan"]
     assert "V002" not in fraud[0]  # never query a vendor whose bank details changed
+
+
+def test_compact_sources():
+    assert service.compact_sources(["invoices.csv row 2", "invoices.csv row 3", "invoices.csv row 5",
+                                    "goods_receipts.csv row 7"]) == "invoices.csv rows 2-3, 5; goods_receipts.csv row 7"
+
+
+def test_big_pack_report_fits_in_chat():
+    big = Path(__file__).parent / "large" / "200_rows"
+    run = service.check_payment_pack(str(big))
+    out = service.write_payment_report(run["run_id"], {}, "Big week.")
+    full = Path(out["path"]).read_text()
+    assert len(out["report_markdown"]) < 8000 and "S01-INV-500" in full and "S01-INV-500" not in out["report_markdown"]
+    assert "## Held (20)" in out["report_markdown"] and "## Actions" in out["report_markdown"]
+
+
+def test_big_pack_tool_results_stay_under_the_truefoundry_limit():
+    """TrueForge cuts a tool result above 24,000 characters; the model then cannot read it."""
+    import json
+    run = service.check_payment_pack(str(Path(__file__).parent / "large" / "200_rows"))
+    assert len(json.dumps(run, indent=2)) < 18000
+    assert len(run["invoices"]) == 20 and len(run["pay_invoices"]) == 80
+    assert "['ALL_PAY']" in " ".join(run["plan"])
+    out = service.submit_payment_batch(run["run_id"], ["ALL_PAY"], run["payable_total"])
+    assert out["total"] == run["payable_total"]
+    with pytest.raises(service.ToolError):
+        service.submit_payment_batch(run["run_id"], ["ALL_PAY"], run["payable_total"])  # nothing left to pay

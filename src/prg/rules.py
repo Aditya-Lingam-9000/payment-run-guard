@@ -6,6 +6,7 @@ Row numbers are spreadsheet rows (the header is row 1, the first data row is row
 from __future__ import annotations
 
 import csv
+import io
 import re
 from dataclasses import dataclass, field
 from datetime import date
@@ -70,14 +71,55 @@ def parse_amount(text: str) -> Decimal | None:
         return None
 
 
+MONTHS = {m: n for n, m in enumerate(["JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+                                        "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"], start=1)}
+
+
 def parse_date(text: str) -> date | None:
+    """YYYY-MM-DD, or day first as spreadsheets in India save it: 01-12-2026, 01/12/2026, 01.12.2026,
+    1-Dec-2026, 1 Dec 26. None if invalid."""
     text = text.strip()
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
-        return None
     try:
-        return date.fromisoformat(text)
+        if m := re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})", text):
+            return date(int(m[1]), int(m[2]), int(m[3]))
+        if m := re.fullmatch(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})", text):
+            return date(int(m[3]), int(m[2]), int(m[1]))
+        if m := re.fullmatch(r"(\d{1,2})[- ]([A-Za-z]{3})[A-Za-z]*[- ,]+(\d{2}|\d{4})", text):
+            year = int(m[3]) + (2000 if len(m[3]) == 2 else 0)
+            return date(year, MONTHS[m[2].upper()], int(m[1])) if m[2].upper() in MONTHS else None
     except ValueError:
         return None
+    return None
+
+
+def clean_account(text: str) -> str:
+    """Bank account as digits/letters only (spaces and dashes ignored)."""
+    return re.sub(r"[\s-]", "", text.strip()).upper()
+
+
+def spreadsheet_damaged(text: str) -> bool:
+    """True for a long number a spreadsheet turned into scientific notation, e.g. 5.01E+13."""
+    return bool(re.fullmatch(r"\d(\.\d+)?E\+\d+", text.strip().upper()))
+
+
+def normalise_header(text: str) -> str:
+    return re.sub(r"[\s-]+", "_", text.strip().lower())
+
+
+def read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:  # saved by a spreadsheet in a Windows encoding
+        return path.read_text(encoding="cp1252", errors="replace")
+
+
+def read_records(path: Path) -> list[tuple[int, dict[str, str]]]:
+    """(spreadsheet row, {normalised column: stripped value}) for every non-blank row."""
+    with io.StringIO(read_text(path), newline="") as f:
+        reader = csv.reader(f)
+        names = [normalise_header(h) for h in next(reader, [])]
+        return [(row, {n: v.strip() for n, v in zip(names, values)})
+                for row, values in enumerate(reader, start=2) if any(v.strip() for v in values)]
 
 
 def money(value: Decimal) -> str:
@@ -145,13 +187,13 @@ def _read(folder: Path, name: str, problems: list[str]) -> list[tuple[int, dict[
     if not path.is_file():
         problems.append(f"{name} is missing")
         return None
-    with open(path, newline="", encoding="utf-8-sig") as f:
+    with io.StringIO(read_text(path), newline="") as f:
         reader = csv.reader(f)
         header = next(reader, None)
         if header is None:
             problems.append(f"{name} is empty")
             return None
-        names = [h.strip().lower() for h in header]
+        names = [normalise_header(h) for h in header]
         missing = [c for c in FILES[name] if c not in names]
         if missing:
             found = ", ".join(h.strip() for h in header)
@@ -191,7 +233,7 @@ def load_pack(folder: str | Path) -> Pack:
         if kind == "date":
             parsed = parse_date(value)
             if parsed is None:
-                problems.append(f"{name} row {row}: {field_name} '{value}' is not a YYYY-MM-DD date")
+                problems.append(f"{name} row {row}: {field_name} '{value}' is not a date (use YYYY-MM-DD or DD-MM-YYYY)")
             return parsed
         return value
 
@@ -200,10 +242,13 @@ def load_pack(folder: str | Path) -> Pack:
         vid = need("vendors.csv", row, "vendor_id", v["vendor_id"])
         bank = need("vendors.csv", row, "bank_account", v["bank_account"])
         ifsc = need("vendors.csv", row, "ifsc", v["ifsc"])
+        if bank and spreadsheet_damaged(bank):
+            problems.append(f"vendors.csv row {row}: bank_account '{bank}' was damaged by a spreadsheet "
+                            f"(scientific notation); restore the full account number")
         if vid and vid in vendors:
             problems.append(f"vendors.csv row {row}: vendor_id {vid} appears twice")
         elif vid and bank and ifsc:
-            vendors[vid] = Vendor(vid, v["vendor_name"], bank, ifsc.upper(), row)
+            vendors[vid] = Vendor(vid, v["vendor_name"], clean_account(bank), ifsc.strip().upper(), row)
 
     po_lines: dict[tuple[str, str], PoLine] = {}
     po_vendor: dict[str, str] = {}
@@ -241,7 +286,7 @@ def load_pack(folder: str | Path) -> Pack:
         total = need("paid_history.csv", row, "total_amount", v["total_amount"], "amount")
         paid_on = need("paid_history.csv", row, "paid_on", v["paid_on"], "date")
         if None not in (vid, num, d, total, paid_on):
-            paid.append(Paid(vid, num, d, total, v["paid_on"], row))
+            paid.append(Paid(vid, num, d, total, paid_on.isoformat(), row))
 
     if not raw["invoices.csv"]:
         problems.append("invoices.csv has no invoice rows")
@@ -311,13 +356,15 @@ def _parse_line(row: int, raw: dict[str, str]) -> Line:
         if raw[name]:
             value = parse_amount(raw[name])
             if value is None:
-                line.flag("R1", f"invoices.csv row {row}: {name} '{raw[name]}' is not a number")
+                why = ("is negative (credit notes are not handled here)" if raw[name].strip().startswith("-")
+                       else "is not a number")
+                line.flag("R1", f"invoices.csv row {row}: {name} '{raw[name]}' {why}")
             else:
                 line.values[name] = value
     if raw["invoice_date"]:
         line.invoice_date = parse_date(raw["invoice_date"])
         if line.invoice_date is None:
-            line.flag("R1", f"invoices.csv row {row}: invoice_date '{raw['invoice_date']}' is not a YYYY-MM-DD date")
+            line.flag("R1", f"invoices.csv row {row}: invoice_date '{raw['invoice_date']}' is not a date (use YYYY-MM-DD or DD-MM-YYYY)")
     for name in ("qty_billed", "unit_price"):
         if line.values.get(name) == 0:
             line.flag("R1", f"invoices.csv row {row}: {name} is zero")
@@ -378,8 +425,11 @@ def check_pack(pack: Pack) -> dict:
             if ln.po_line and "gst_rate" in v and v["gst_rate"] != ln.po_line.gst_rate:
                 ln.flag("R5", f"invoices.csv row {ln.row}: GST rate {qty(v['gst_rate'])}% differs from the PO rate "
                               f"{qty(ln.po_line.gst_rate)}% (purchase_orders.csv row {ln.po_line.row})")
-            if vendor and ln.raw["bank_account"] and ln.raw["ifsc"]:
-                if ln.raw["bank_account"] != vendor.bank_account or ln.raw["ifsc"].upper() != vendor.ifsc:
+            if ln.raw["bank_account"] and spreadsheet_damaged(ln.raw["bank_account"]):
+                ln.flag("R1", f"invoices.csv row {ln.row}: bank_account '{ln.raw['bank_account']}' was damaged by a "
+                              f"spreadsheet (scientific notation); restore the full account number")
+            elif vendor and ln.raw["bank_account"] and ln.raw["ifsc"]:
+                if clean_account(ln.raw["bank_account"]) != vendor.bank_account or ln.raw["ifsc"].strip().upper() != vendor.ifsc:
                     ln.flag("R8", f"invoices.csv row {ln.row}: pay-to account {ln.raw['bank_account']} / {ln.raw['ifsc']} "
                                   f"differs from the verified {vendor.bank_account} / {vendor.ifsc} (vendors.csv row {vendor.row})")
 

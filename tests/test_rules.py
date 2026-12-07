@@ -59,7 +59,47 @@ def test_not_amounts(text):
     assert parse_amount(text) is None
 
 
-def test_dates():
-    assert parse_date("2026-12-01").isoformat() == "2026-12-01"
-    assert parse_date("01/12/2026") is None
-    assert parse_date("2026-02-30") is None
+@pytest.mark.parametrize("text", ["2026-12-01", "01-12-2026", "1/12/2026", "01.12.2026", "1-Dec-2026", "1 Dec 26",
+                                  "01-December-2026"])
+def test_dates_day_first(text):
+    assert parse_date(text).isoformat() == "2026-12-01"
+
+
+@pytest.mark.parametrize("text", ["2026-02-30", "31/02/2026", "12/31/2026", "Dec 1 2026", "yesterday", ""])
+def test_not_dates(text):
+    assert parse_date(text) is None
+
+
+def _as_spreadsheet_saved(src: Path, dst: Path, damage_account: bool = False) -> None:
+    """Copy a pack the way Excel saves it: CRLF, day-first dates, title-case headers, optional E+ account."""
+    import csv
+    import shutil
+    shutil.copytree(src, dst)
+    for path in dst.glob("*.csv"):
+        rows = list(csv.reader(path.open(newline="")))
+        rows[0] = [h.replace("_", " ").title() for h in rows[0]]
+        for row in rows[1:]:
+            for i, v in enumerate(row):
+                if len(v) == 10 and v[4] == "-" and v[7] == "-":
+                    row[i] = f"{v[8:]}-{v[5:7]}-{v[:4]}"
+        if damage_account and path.name == "invoices.csv":
+            col = [h.lower() for h in rows[0]].index("bank account")
+            rows[1][col] = "3.12346E+10"
+        with path.open("w", newline="", encoding="cp1252") as f:
+            csv.writer(f, lineterminator="\r\n").writerows(rows)
+
+
+def test_spreadsheet_saved_pack_gives_the_same_answer(tmp_path):
+    case = Path(__file__).parent / "cases" / "03_fraud_and_duplicates"
+    _as_spreadsheet_saved(case, tmp_path / "pack")
+    saved, original = run(tmp_path / "pack"), run(case)
+    assert {**saved, "pack": ""} == {**original, "pack": ""}
+
+
+def test_damaged_account_is_a_missing_field_not_a_bank_change(tmp_path):
+    _as_spreadsheet_saved(Path(__file__).parent / "cases" / "01_clean_week", tmp_path / "pack", damage_account=True)
+    result = run(tmp_path / "pack")
+    first = result["invoices"][0]
+    assert first["decision"] == "HOLD" and first["reasons"] == ["R1"]
+    assert "spreadsheet" in first["details"][0]
+    assert result["bank_change_vendors"] == []

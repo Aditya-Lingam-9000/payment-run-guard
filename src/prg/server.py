@@ -68,7 +68,7 @@ def write_payment_report(
 @mcp.tool(annotations=ACT)
 def submit_payment_batch(
     run_id: str,
-    invoices: Annotated[list[str], Field(description="invoice_refs of PAY invoices only")],
+    invoices: Annotated[list[str], Field(description="invoice_refs of PAY invoices only, or [\"ALL_PAY\"] for every PAY invoice of the run")],
     expected_total: Annotated[str, Field(description="The payable total from check_payment_pack, e.g. 136762.00")],
 ) -> dict:
     """Pay the listed PAY invoices through the mock bank (needs the person's approval).

@@ -20,7 +20,7 @@ cd payment-run-guard
 cp .env.example .env          # then open .env and put your model key in MODEL_API_KEY
 uv sync
 uv run prg up                 # terminal 1: starts TrueForge + the tool server. Leave it running.
-uv run prg eval               # terminal 2: runs the 12 test cases and prints the score
+uv run prg eval               # terminal 2: runs the 13 test cases and prints the score
 ```
 
 `prg up` prints `Ready.` when TrueForge (http://127.0.0.1:8790) is up and the model, the tool server
@@ -54,8 +54,8 @@ The session, its turns, tool calls, sub-agent threads and approvals are in TrueF
 The agent takes a **payment pack**: one folder with five CSV files, `vendors.csv` (verified supplier
 records), `purchase_orders.csv` (PO lines), `goods_receipts.csv` (goods received, not yet billed),
 `paid_history.csv` (invoices paid in earlier runs) and `invoices.csv` (this week's invoice lines,
-up to 200 rows). Amounts are in rupees, dates are YYYY-MM-DD. The exact columns, limits and rules are
-in [RUBRIC.md](RUBRIC.md).
+up to 200 rows). Amounts are in rupees, dates are YYYY-MM-DD or day first (01-12-2026). The packs can
+be edited in Excel or any text editor. The exact columns, limits and rules are in [RUBRIC.md](RUBRIC.md).
 
 Three sample inputs:
 
@@ -67,16 +67,19 @@ Three sample inputs:
 
 ## Test set
 
-`tests/cases/` has 12 cases, each a pack plus `expected.json` with the answer worked out by hand.
+`tests/cases/` has 13 cases, each a pack plus `expected.json` with the answer worked out by hand.
 `uv run prg eval` runs every case through the real agent on TrueForge (approvals given automatically)
 and scores what the agent did: every decision, the payment batch it actually sent, the totals, the
 bank-change warnings, and stopping on a broken pack. `uv run pytest` checks the rules alone.
 
-Latest result (5 Dec 2026, TrueForge 0.188.0, `nvidia/nemotron-3.5-super-vl-120b-a12b` on NVIDIA's free API):
+Latest result (7 Dec 2026, TrueForge 0.188.0, `nvidia/nemotron-3.5-super-vl-120b-a12b` on NVIDIA's free API):
 
-| Cases passed | Invoice decisions | Mean time per case | Slowest | Tokens, all 12 cases | Model cost |
+| Cases passed | Invoice decisions | Mean time per case | Slowest | Tokens, all 13 cases | Model cost |
 |---|---|---|---|---|---|
-| **12 / 12** | **65 / 65** | 41 s | 88 s | 411k | $0 (free tier) |
+| **13 / 13** | **72 / 72** | 48 s | 115 s | 483k | $0 (free tier) |
+
+Load test at the size limit, `uv run prg eval tests/large/200_rows` (200 invoice rows, 100 invoices,
+20 vendors; answer made by the rule engine): **passed, 100 / 100 decisions, 165 s, 12 sub-agents.**
 
 The test-case rubric for making new cases is in [RUBRIC.md](RUBRIC.md).
 
