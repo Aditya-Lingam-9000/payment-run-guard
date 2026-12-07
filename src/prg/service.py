@@ -87,6 +87,27 @@ def _paid_before(result: dict, inv: dict, ledger: list[dict]) -> dict | None:
                  and e["number"] == number), None)
 
 
+def _sent_log() -> list[dict]:
+    path = VAR / "outbox" / "sent.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.is_file() else []
+
+
+def _queried_before(result: dict, inv: dict, sent: list[dict]) -> dict | None:
+    """The outbox record of a query about this invoice from this pack, while its files are unchanged."""
+    number = rules.normalise_invoice_number(inv["invoice_number"])
+    return next((e for e in sent if e["pack"] == result["pack"] and e["fingerprint"] == result["fingerprint"]
+                 and e["vendor_id"] == inv["vendor_id"] and e["number"] == number), None)
+
+
+def _earlier(entry: dict, key: str) -> str:
+    return f"{entry[key]} ({entry['run_id']}, {entry['at']})"
+
+
+def _due(inv: dict) -> bool:
+    """A PAY invoice that no earlier run has paid from this folder."""
+    return inv["decision"] == "PAY" and not inv.get("paid_earlier")
+
+
 def resolve_pack(pack: str) -> Path:
     candidate = Path(pack).expanduser()
     for path in ([candidate] if candidate.is_absolute() else [HOME / candidate, Path.cwd() / candidate]):
@@ -108,11 +129,15 @@ def _find(result: dict, invoice_ref: str) -> dict:
 
 
 def _totals(result: dict) -> None:
-    pay = [i for i in result["invoices"] if i["decision"] == "PAY"]
+    pay = [i for i in result["invoices"] if _due(i)]
     hold = [i for i in result["invoices"] if i["decision"] == "HOLD"]
+    paid = [i for i in result["invoices"] if i["decision"] == "PAY" and i.get("paid_earlier")]
     result["payable_total"] = rules.money(sum((Decimal(i["total"]) for i in pay), Decimal(0)))
     result["held_total"] = rules.money(sum((Decimal(i["total"]) for i in hold), Decimal(0)))
     result["counts"] = {"invoices": len(result["invoices"]), "pay": len(pay), "hold": len(hold)}
+    if paid:
+        result["counts"]["already_paid"] = len(paid)
+        result["already_paid_total"] = rules.money(sum((Decimal(i["total"]) for i in paid), Decimal(0)))
 
 
 # ---------------------------------------------------------------- read tools
@@ -125,6 +150,15 @@ def check_payment_pack(pack: str) -> dict:
     result["fingerprint"] = fingerprint(folder)
     for inv in result["invoices"]:
         inv["ref"] = ref(inv)
+    if result["pack_status"] == "OK":  # what earlier runs already did from this folder is never done twice
+        result["pack"] = str(folder)
+        ledger, sent = _ledger(), _sent_log()
+        for inv in result["invoices"]:
+            if inv["decision"] == "PAY" and (paid := _paid_before(result, inv, ledger)):
+                inv["paid_earlier"] = _earlier(paid, "reference")
+            elif inv["decision"] == "HOLD" and (query := _queried_before(result, inv, sent)):
+                inv["queried_earlier"] = _earlier(query, "message_id")
+        _totals(result)
     _save_run(run_id, result)
     _log(run_id, "check_payment_pack", {"pack": str(folder), "pack_status": result["pack_status"]})
     if result["pack_status"] != "OK":
@@ -140,6 +174,7 @@ def check_payment_pack(pack: str) -> dict:
         "warnings": warnings,
         "payable_total": result["payable_total"],
         "held_total": result["held_total"],
+        **({"already_paid_total": result["already_paid_total"]} if "already_paid_total" in result else {}),
         "counts": result["counts"],
         **_invoice_lists(result["invoices"]),
         "reason_codes": rules.REASONS,
@@ -157,7 +192,8 @@ def _invoice_lists(invoices: list[dict]) -> dict:
     invoices in full and the PAY invoices as "ref total" only."""
     def full(inv: dict) -> dict:
         return {**{k: inv[k] for k in ("ref", "vendor_name", "invoice_date", "total", "decision", "reasons", "details")
-                   if inv[k] or k == "reasons"}, "sources": compact_sources(inv["sources"])}
+                   if inv[k] or k == "reasons"}, "sources": compact_sources(inv["sources"]),
+                **{k: inv[k] for k in ("paid_earlier", "queried_earlier") if inv.get(k)}}
     pay = [i for i in invoices if i["decision"] == "PAY"]
     if len(pay) <= CHAT_PAY_ROWS:
         return {"invoices": [full(i) for i in invoices]}
@@ -190,18 +226,29 @@ def _plan(result: dict) -> list[str]:
     run_id = result["run_id"]
     by_vendor: dict[str, list[str]] = {}
     for i in result["invoices"]:
-        if i["decision"] == "HOLD" and QUERY_REASONS & set(i["reasons"]) and "R8" not in i["reasons"]:
+        if i["decision"] == "HOLD" and QUERY_REASONS & set(i["reasons"]) and "R8" not in i["reasons"] \
+                and not i.get("queried_earlier"):
             by_vendor.setdefault(i["vendor_id"], []).append(i["ref"])
     steps = []
+    paid = [i for i in result["invoices"] if i["decision"] == "PAY" and i.get("paid_earlier")]
+    queried = [i for i in result["invoices"] if i.get("queried_earlier")]
+    if paid or queried:
+        steps.append("This folder was run before. "
+                     + (f"Already paid, never pay again: {', '.join(i['ref'] + ' in ' + i['paid_earlier'] for i in paid)}. "
+                        if paid else "")
+                     + (f"Already queried, do not email again: {', '.join(i['ref'] for i in queried)}. " if queried else "")
+                     + "Tell the person this in the summary.")
     if by_vendor:
         steps.append(f"Vendor queries needed for {len(by_vendor)} vendor(s): "
                      + "; ".join(f"{v}: {', '.join(r)}" for v, r in by_vendor.items())
                      + ". Call create_sub_agent once per vendor, all in one message, to draft each email.")
-    pay = [i["ref"] for i in result["invoices"] if i["decision"] == "PAY"]
+    pay = [i["ref"] for i in result["invoices"] if _due(i)]
     if pay:
         listed = pay if len(pay) <= CHAT_PAY_ROWS else [ALL_PAY]
         steps.append(f"Call submit_payment_batch(run_id='{run_id}', invoices={listed}, "
                      f"expected_total='{result['payable_total']}'). TrueForge shows the person the approval card.")
+    elif paid:
+        steps.append("Nothing new is payable (all PAY invoices were already paid): do not call submit_payment_batch.")
     else:
         steps.append("Nothing is payable: do not call submit_payment_batch.")
     if by_vendor:
@@ -257,7 +304,10 @@ def write_payment_report(run_id: str, notes: dict[str, str] | None = None, summa
         c = result["counts"]
         lines += ["| | Invoices | Amount (₹) |", "|---|---:|---:|",
                   f"| **Pay** | {c['pay']} | {result['payable_total']} |",
-                  f"| **Hold** | {c['hold']} | {result['held_total']} |", ""]
+                  f"| **Hold** | {c['hold']} | {result['held_total']} |"]
+        if c.get("already_paid"):
+            lines.append(f"| Already paid by an earlier run | {c['already_paid']} | {result['already_paid_total']} |")
+        lines.append("")
         held = [i for i in result["invoices"] if i["decision"] == "HOLD"]
         if held:
             lines += [f"## Held ({len(held)})", "", "| Vendor | Invoice | Date | Amount (₹) | Why | Sources |",
@@ -267,10 +317,19 @@ def write_payment_report(run_id: str, notes: dict[str, str] | None = None, summa
                 note = notes.get(i["ref"]) or next((v for k, v in notes.items() if _same(k, i)), "")
                 if note:
                     why += f"<br>*Next step:* {note}"
+                if i.get("queried_earlier"):
+                    why += f"<br>*Query already sent:* {i['queried_earlier']}"
                 lines.append(f"| {i['vendor_name'] or i['vendor_id']} | {i['invoice_number']} | {i['invoice_date']} | "
                              f"{i['total']} | {why} | {compact_sources(i['sources'])} |")
             lines.append("")
-        pay = [i for i in result["invoices"] if i["decision"] == "PAY"]
+        pay = [i for i in result["invoices"] if _due(i)]
+        earlier = [i for i in result["invoices"] if i["decision"] == "PAY" and i.get("paid_earlier")]
+        if earlier:
+            lines += [f"## Already paid by an earlier run ({len(earlier)}): not paid again", "",
+                      "| Vendor | Invoice | Amount (₹) | Paid in |", "|---|---|---:|---|"]
+            lines += [f"| {i['vendor_name'] or i['vendor_id']} | {i['invoice_number']} | {i['total']} | "
+                      f"{i['paid_earlier']} |" for i in earlier]
+            lines.append("")
         if pay:
             lines += [f"## To pay ({len(pay)}): PO, goods receipt and amounts all match", ""]
             pay_table = ["| Vendor | Invoice | Amount (₹) | Sources |", "|---|---|---:|---|"] + [
@@ -307,8 +366,10 @@ def _action_lines(run_id: str, result: dict) -> list[str]:
         elif a["action"] == "place_on_hold":
             out.append(f"- **Held by request:** {a['ref']}: {a['reason']}")
     if not any(a["action"] == "submit_payment_batch" for a in done):
-        out.append("- **Nothing has been paid.**" if result["counts"]["pay"] else
-                   "- **Nothing has been paid:** no invoice is payable this week.")
+        c = result["counts"]
+        out.append("- **Nothing has been paid.**" if c["pay"] else
+                   f"- **Nothing new has been paid:** the {c['already_paid']} payable invoice(s) were paid by an earlier run."
+                   if c.get("already_paid") else "- **Nothing has been paid:** no invoice is payable this week.")
     return out
 
 
@@ -328,6 +389,8 @@ def place_on_hold(run_id: str, invoice_ref: str, reason: str) -> dict:
     inv = _find(result, invoice_ref)
     if _submitted(run_id, inv["ref"]):
         raise ToolError(f"{inv['ref']} was already sent to the bank in this run")
+    if inv.get("paid_earlier"):
+        raise ToolError(f"{inv['ref']} was already paid by an earlier run: {inv['paid_earlier']}")
     if inv["decision"] == "HOLD":
         return {"ref": inv["ref"], "decision": "HOLD", "note": "already on hold"}
     inv["decision"] = "HOLD"
@@ -340,6 +403,15 @@ def place_on_hold(run_id: str, invoice_ref: str, reason: str) -> dict:
     _log(run_id, "place_on_hold", {"ref": inv["ref"], "reason": reason.strip()})
     return {"ref": inv["ref"], "decision": "HOLD", "payable_total": result["payable_total"],
             "held_total": result["held_total"]}
+
+
+def _queried_now(run_id: str, invoice_ref: str) -> str:
+    """The message of this run that already queried the invoice, if any."""
+    for a in actions(run_id):
+        for s in a.get("sent", []) if a["action"] == "send_vendor_queries" else []:
+            if invoice_ref in s["invoices"]:
+                return f"{s['message_id']} (this run)"
+    return ""
 
 
 def _submitted(run_id: str, invoice_ref: str) -> bool:
@@ -356,9 +428,11 @@ def submit_payment_batch(run_id: str, invoices: list[str], expected_total: str) 
     _unchanged(result)
     ledger = _ledger()
     if [i.strip().upper() for i in invoices] == [ALL_PAY]:
-        invoices = [i["ref"] for i in result["invoices"] if i["decision"] == "PAY" and not _submitted(run_id, i["ref"])]
+        invoices = [i["ref"] for i in result["invoices"] if _due(i) and not _submitted(run_id, i["ref"])]
         if not invoices:
-            raise ToolError("no PAY invoice is left to pay in this run")
+            earlier = sorted({i["paid_earlier"] for i in result["invoices"] if i["decision"] == "PAY" and i.get("paid_earlier")})
+            raise ToolError("no PAY invoice is left to pay in this run" + (
+                f": every one was already paid from this folder by the mock bank in {'; '.join(earlier)}" if earlier else ""))
     chosen, problems = [], []
     for item in invoices:
         inv = _find(result, item)
@@ -444,6 +518,8 @@ def send_vendor_queries(run_id: str, queries: list[dict]) -> dict:
                 problems.append(f"{inv['ref']} belongs to {inv['vendor_id']}, not {vid}")
             elif inv["decision"] != "HOLD":
                 problems.append(f"{inv['ref']} is not on hold; there is nothing to query")
+            elif earlier := (inv.get("queried_earlier") or _queried_now(run_id, inv["ref"])):
+                problems.append(f"{inv['ref']} was already queried: {earlier}; do not email the vendor again")
         prepared.append((vid, subject, body, refs))
     if problems:
         raise ToolError("queries refused: " + "; ".join(problems))
@@ -456,5 +532,14 @@ def send_vendor_queries(run_id: str, queries: list[dict]) -> dict:
         (outbox / f"{message_id}.eml").write_text(
             f"To: {vendors[vid]['vendor_name']} <{to}>\nSubject: {subject}\nX-Invoices: {', '.join(refs)}\n\n{body}\n")
         sent.append({"message_id": message_id, "to": to, "invoices": refs})
+    now = datetime.now().isoformat(timespec="seconds")
+    with open(VAR / "outbox" / "sent.jsonl", "a") as f:
+        for s in sent:
+            for r in s["invoices"]:
+                inv = _find(result, r)
+                f.write(json.dumps({"pack": result["pack"], "fingerprint": result["fingerprint"],
+                                    "vendor_id": inv["vendor_id"],
+                                    "number": rules.normalise_invoice_number(inv["invoice_number"]),
+                                    "message_id": s["message_id"], "run_id": run_id, "at": now}) + "\n")
     _log(run_id, "send_vendor_queries", {"sent": sent})
     return {"sent": sent, "note": "Mock outbox: nothing left this machine.", "folder": str(outbox), "next_step": NEXT}

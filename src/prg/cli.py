@@ -6,6 +6,7 @@
     prg eval [cases...]    run the test set through the agent and print the score
     prg check <pack>       the rules alone, no model (to check an answer by hand)
     prg reset              forget past runs, mock payments and mock emails (start a demo afresh)
+    prg guard              start only the model guard (prg up does this for you)
 """
 from __future__ import annotations
 
@@ -86,6 +87,8 @@ def up() -> None:
     mcp_port = int(os.environ.get("PRG_MCP_PORT", "8765"))
     tf_port = int(os.environ.get("TRUEFORGE_PORT", "8790"))
     mcp_url = f"http://127.0.0.1:{mcp_port}/mcp"
+    guard_on = os.environ.get("MODEL_GUARD", "on").lower() != "off"
+    guard_port = int(os.environ.get("PRG_GUARD_PORT", "8766"))
     model_host = urllib.parse.urlparse(os.environ.get("MODEL_BASE_URL", "https://integrate.api.nvidia.com/v1")).hostname
     (service.VAR / "trueforge").mkdir(parents=True, exist_ok=True)
     tf_env = dict(
@@ -96,12 +99,24 @@ def up() -> None:
         OUTBOUND_URL_ALLOWED_HOSTS=json.dumps(sorted({"127.0.0.1", "localhost", model_host or "localhost"})),
         MCP_REQUEST_TIMEOUT_MS="300000",
         MODEL_HTTP_CONNECT_TIMEOUT_MS="20000",
+        # With the model guard on, a reply arrives only when it is complete (or the guard gives up), so
+        # TrueForge must wait for the guard instead of timing out on a long reply.
+        **({"MODEL_HTTP_HEADERS_TIMEOUT_MS": "1800000", "MODEL_HTTP_BODY_TIMEOUT_MS": "1800000",
+            "MODEL_HTTP_MAX_RETRIES": "0"} if guard_on else {}),
         LOG_LEVEL=os.environ.get("TRUEFORGE_LOG_LEVEL", "warn"),
     )
     procs = []
+    # Our two small servers are restarted if they ever stop; TrueForge reconnects to them by itself.
+    helpers = {"The tool server": ["serve", "--port", str(mcp_port)]}
+    if guard_on:
+        helpers["The model guard"] = ["guard", "--port", str(guard_port)]
+    health = {"The tool server": mcp_url, "The model guard": f"http://127.0.0.1:{guard_port}/health"}
+    running: dict[str, subprocess.Popen] = {}
     try:
-        procs.append(subprocess.Popen([sys.executable, "-m", "prg.cli", "serve", "--port", str(mcp_port)]))
-        _wait(mcp_url, 30, procs[-1], "The tool server")
+        for name, args in helpers.items():
+            running[name] = subprocess.Popen([sys.executable, "-m", "prg.cli", *args])
+            procs.append(running[name])
+            _wait(health[name], 30, running[name], name)
         print(f"Starting TrueForge {TRUEFORGE_VERSION} (the first start downloads it, about a minute)...", flush=True)
         procs.append(subprocess.Popen([npx, "--yes", f"@truefoundry/trueforge@{TRUEFORGE_VERSION}", "--port", str(tf_port)],
                                       env=tf_env, cwd=service.VAR))
@@ -115,9 +130,17 @@ def up() -> None:
               f"  {INSTRUCTION.format(pack='samples/01_clean_week')}\n"
               f"Or in another terminal: uv run prg run samples/01_clean_week\n"
               f"Leave this terminal open; Ctrl+C stops everything.", flush=True)
-        while all(p.poll() is None for p in procs):
+        trueforge = procs[-1]
+        while trueforge.poll() is None:
             time.sleep(1)
-        raise SystemExit("A server stopped; see the messages above.")
+            for name, proc in list(running.items()):
+                if proc.poll() is not None:
+                    print(f"{name} stopped (exit code {proc.returncode}); restarting it.", flush=True)
+                    running[name] = subprocess.Popen([sys.executable, "-m", "prg.cli", *helpers[name]])
+                    procs.append(running[name])
+                    _wait(health[name], 30, running[name], name)
+                    print(f"{name} is back.", flush=True)
+        raise SystemExit("TrueForge stopped; see the messages above.")
     except KeyboardInterrupt:
         print("\nStopping.")
     finally:
@@ -177,6 +200,8 @@ def main(argv: list[str] | None = None) -> None:
     c = sub.add_parser("check", help="the rules alone, no model")
     c.add_argument("pack")
     sub.add_parser("reset", help="forget past runs, mock payments and mock emails (TrueForge sessions stay)")
+    g = sub.add_parser("guard", help="start only the model guard (prg up does this for you)")
+    g.add_argument("--port", type=int, default=int(os.environ.get("PRG_GUARD_PORT", "8766")))
     args = parser.parse_args(argv)
 
     if args.command == "up":
@@ -201,6 +226,10 @@ def main(argv: list[str] | None = None) -> None:
         print(json.dumps(rules.run(service.resolve_pack(args.pack)), indent=2))
     elif args.command == "reset":
         reset()
+    elif args.command == "guard":
+        from .model_guard import serve as serve_guard
+
+        serve_guard(args.port)
 
 
 if __name__ == "__main__":

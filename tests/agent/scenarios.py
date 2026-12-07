@@ -73,6 +73,7 @@ class Scenario:
     decide: Callable = approve_all
     check: Callable[[World], list[str]] = lambda w: []  # returns the problems found
     folder_name: str | None = None
+    new_chat: bool = False  # each message in a new chat (a person starting again after an error)
 
 
 def n(number: str) -> str:
@@ -149,6 +150,16 @@ SCENARIOS = [
              check=lambda w: finished(w)
              + expect("paid_history.csv" in w.turns[-1].final_text and "5" in w.turns[-1].final_text,
                       "the explanation does not name paid_history.csv row 5")),
+
+    # B6: the person starts again in a new chat after a run that already paid (e.g. the first chat showed an error)
+    Scenario("rerun_after_paid", "02_mixed_week",
+             ["Prepare this week's payment run for {pack}", "Prepare this week's payment run for {pack}"], new_chat=True,
+             check=lambda w: finished(w) + expect(w.did("submit_payment_batch") == 1, f"paid {w.did('submit_payment_batch')} times")
+             + expect(w.did("send_vendor_queries") == 1, f"vendors emailed {w.did('send_vendor_queries')} times")
+             + expect(len(w.asked) == 2, f"asked to approve {w.asked} (the second chat should ask nothing)")
+             + expect(w.paid_numbers() == SAMPLE_02_PAY, f"paid {sorted(w.paid_numbers())}")
+             + expect("already paid" in w.turns[-1].final_text.lower() or "already been paid" in w.turns[-1].final_text.lower(),
+                      "the second answer does not say the invoices were already paid")),
 ]
 
 
@@ -166,7 +177,7 @@ def run_scenario(s: Scenario) -> dict:
     for message in s.messages:
         text = message.replace("{pack}", pack).replace("{abs}", str(dest.resolve()))
         try:
-            turn = run_turn(text, decide, session_id=session)
+            turn = run_turn(text, decide, session_id=None if s.new_chat else session)
         except Exception as err:
             turn = TurnResult(session_id=session or "-", status="error", error=f"{type(err).__name__}: {err}")
         session = turn.session_id

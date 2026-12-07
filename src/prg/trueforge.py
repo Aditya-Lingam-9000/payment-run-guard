@@ -60,6 +60,13 @@ def agent_spec() -> dict:
     }
 
 
+def model_url() -> str:
+    """Where TrueForge sends model calls: the model guard (default), or the provider itself with MODEL_GUARD=off."""
+    if os.environ.get("MODEL_GUARD", "on").lower() == "off":
+        return os.environ.get("MODEL_BASE_URL", "https://integrate.api.nvidia.com/v1")
+    return f"http://127.0.0.1:{os.environ.get('PRG_GUARD_PORT', '8766')}/v1"
+
+
 def setup(mcp_url: str, token: str) -> list[str]:
     """Register the model provider, the MCP server and the saved agent. Safe to run again."""
     tf = client(timeout=60)
@@ -70,7 +77,7 @@ def setup(mcp_url: str, token: str) -> list[str]:
     tf.settings.model_providers.create_or_update(manifest={
         "type": "custom",
         "name": PROVIDER_NAME,
-        "base_url": os.environ.get("MODEL_BASE_URL", "https://integrate.api.nvidia.com/v1"),
+        "base_url": model_url(),
         "auth": {"api_key": key},
         "models": [{
             "name": MODEL_NAME,
@@ -79,7 +86,8 @@ def setup(mcp_url: str, token: str) -> list[str]:
                            "max_output_tokens": int(os.environ.get("MODEL_MAX_OUTPUT", "8192"))},
         }],
     })
-    done.append(f"model provider '{PROVIDER_NAME}' -> {os.environ.get('MODEL_ID', 'nvidia/nemotron-3.5-super-vl-120b-a12b')}")
+    done.append(f"model provider '{PROVIDER_NAME}' -> {os.environ.get('MODEL_ID', 'nvidia/nemotron-3.5-super-vl-120b-a12b')}"
+                f" via {model_url()}")
     tf.settings.mcp_servers.create_or_update(manifest={
         "type": "remote",
         "name": MCP_NAME,

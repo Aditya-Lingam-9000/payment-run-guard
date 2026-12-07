@@ -53,8 +53,10 @@ After changing `.env`, run `uv run prg setup` in a second terminal (no need to r
 To see the rules' answer without a model: `uv run prg check judge_normal` (the same rule code the
 agent's tool runs, no AI). [RUBRIC.md](RUBRIC.md) explains how to work it out by hand.
 
-Each folder can be paid only once (the mock bank remembers). To run the same folder again, copy it
-to a new folder, or clear the demo data with `uv run prg reset`.
+Running the same folder again never pays or emails twice: the mock bank and the outbox remember. The
+second report lists what an earlier run already paid (with its bank reference) and which vendors were
+already queried, and asks for no approval. To see a full run again, copy the pack to a new folder, or
+clear the demo data with `uv run prg reset`.
 
 The session, its turns, tool calls, sub-agent threads and approvals are in TrueForge under **Sessions**.
 
@@ -116,6 +118,12 @@ The test-case rubric for making new cases is in [RUBRIC.md](RUBRIC.md).
   the verified account in `vendors.csv`.
 - **Sub-agents.** One TrueForge sub-agent per vendor reads the evidence and drafts that vendor's
   query, in parallel.
+- **Model guard.** TrueForge calls the model through a small local proxy (`src/prg/model_guard.py`)
+  that retries a stalled, dropped or failed reply and can fall back to a second model
+  (`MODEL_FALLBACK_ID`), so a slow free endpoint does not freeze a run. Every call is logged to
+  `var/model_guard.jsonl`. `MODEL_GUARD=off` in `.env` calls the provider directly.
+- **Self-healing.** `prg up` watches the tool server and the model guard and restarts either one within
+  a second if it stops.
 
 TrueForge features used: saved agent and sessions (HTTP API and the Python SDK), MCP tools over
 streamable HTTP with header auth, tool approval, sub-agents, context compaction.
@@ -140,4 +148,5 @@ streamable HTTP with header auth, tool approval, sub-agents, context compaction.
 | `address already in use` | Something already uses port 8790 or 8765: stop it, or set `TRUEFORGE_PORT` / `PRG_MCP_PORT` in `.env` |
 | HTTP 429 / rate limit from the model | Wait a minute; the free NVIDIA tier allows 40 requests per minute |
 | `401` from `payment-tools` | Run `uv run prg setup` (re-registers the tool server's token) |
-| `... was already paid from this folder by the mock bank` | Expected on a second run of the same folder: copy the pack to a new folder, or `uv run prg reset` |
+| The chat ends with an error | Type the same request again in a new chat. Anything already paid or emailed is not repeated, and the report says so |
+| `Already paid by an earlier run` in the report | Expected on a second run of the same folder: copy the pack to a new folder, or `uv run prg reset` |

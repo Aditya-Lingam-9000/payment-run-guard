@@ -165,8 +165,43 @@ def test_a_second_run_cannot_pay_the_same_invoices_again(tmp_path):
     first = service.check_payment_pack(str(folder))
     paid = service.submit_payment_batch(first["run_id"], ["ALL_PAY"], first["payable_total"])
     second = service.check_payment_pack(str(folder))
+    assert second["counts"]["pay"] == 0 and second["counts"]["already_paid"] == paid["invoices_paid"]
+    assert second["payable_total"] == "0.00" and second["already_paid_total"] == paid["total"]
+    assert any("do not call submit_payment_batch" in s for s in second["plan"])
+    assert all(paid["bank_reference"] in i["paid_earlier"] for i in second["invoices"] if i["decision"] == "PAY")
     with pytest.raises(service.ToolError, match=f"already paid from this folder by the mock bank in {paid['bank_reference']}"):
         service.submit_payment_batch(second["run_id"], ["ALL_PAY"], second["payable_total"])
+    a_ref = next(i["ref"] for i in second["invoices"] if i["decision"] == "PAY")
+    with pytest.raises(service.ToolError, match=f"already paid from this folder by the mock bank in {paid['bank_reference']}"):
+        service.submit_payment_batch(second["run_id"], [a_ref], "1")
+    report = service.write_payment_report(second["run_id"])["report_markdown"]
+    assert "## Already paid by an earlier run" in report and "## To pay" not in report
+    assert "Nothing new has been paid" in report and f"| **Pay** | 0 | 0.00 |" in report
     other = _copy(tmp_path / "copy")  # the same files in another folder are another pack
     third = service.check_payment_pack(str(other))
     assert service.submit_payment_batch(third["run_id"], ["ALL_PAY"], third["payable_total"])["total"] == "272644.00"
+
+
+def _query(run: dict, vendor_id: str) -> dict:
+    refs = [i["ref"] for i in run["invoices"] if i["decision"] == "HOLD" and i["ref"].startswith(vendor_id + ":")]
+    return {"vendor_id": vendor_id, "subject": "Invoice query", "body": "Please check.", "invoices": refs}
+
+
+def test_a_vendor_is_not_queried_twice_about_the_same_invoice(tmp_path):
+    folder = _copy(tmp_path, "02_mixed_week")
+    first = service.check_payment_pack(str(folder))
+    sent = service.send_vendor_queries(first["run_id"], [_query(first, "V001")])["sent"][0]
+    with pytest.raises(service.ToolError, match="already queried"):  # again in the same run
+        service.send_vendor_queries(first["run_id"], [_query(first, "V001")])
+    second = service.check_payment_pack(str(folder))
+    held = next(i for i in second["invoices"] if i["ref"].startswith("V001:") and i["decision"] == "HOLD")
+    assert sent["message_id"] in held["queried_earlier"]
+    assert not any(s.startswith(("1. Vendor queries", "2. Vendor queries")) and "V001" in s for s in second["plan"])
+    with pytest.raises(service.ToolError, match="already queried"):
+        service.send_vendor_queries(second["run_id"], [_query(second, "V001")])
+    assert service.send_vendor_queries(second["run_id"], [_query(second, "V003")])["sent"]  # others still can be
+    report = service.write_payment_report(second["run_id"])["report_markdown"]
+    assert f"*Query already sent:* {sent['message_id']}" in report
+    (folder / "invoices.csv").write_text((folder / "invoices.csv").read_text() + "\n")  # the vendor's files changed
+    third = service.check_payment_pack(str(folder))
+    assert service.send_vendor_queries(third["run_id"], [_query(third, "V001")])["sent"]
