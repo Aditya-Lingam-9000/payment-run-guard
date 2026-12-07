@@ -1,0 +1,110 @@
+{
+  "case": "05_receipts_running_total_r3",
+  "description": "R3 running total. Rod-16: 300 then 250 (over 500 -> R3, not added) then 200 (=500 exactly -> PAY). Sheet billed exactly 150 = received. Bolt: R8-held invoice still uses 3000 of 5000, so the next 2500 is R3. R6 (ib 7781) and R1 (blank GST) lines are skipped, so later full-receipt invoices pass. MRW-250 split over rows 13 and 15 with MRW-251 (R3) between. SGP-0503 is R7 vs SGP-0502 and is skipped for R3.",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0401",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0405",
+      "decision": "HOLD",
+      "reasons": [
+        "R3"
+      ]
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0406",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-150",
+      "decision": "HOLD",
+      "reasons": [
+        "R8"
+      ]
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-151",
+      "decision": "HOLD",
+      "reasons": [
+        "R3"
+      ]
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-152",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "ib 7781",
+      "decision": "HOLD",
+      "reasons": [
+        "R6"
+      ]
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "IB-7840",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0500",
+      "decision": "HOLD",
+      "reasons": [
+        "R1"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0501",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW-250",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW-251",
+      "decision": "HOLD",
+      "reasons": [
+        "R3"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0502",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0503",
+      "decision": "HOLD",
+      "reasons": [
+        "R7"
+      ]
+    }
+  ],
+  "payable_total": "260667.00",
+  "held_total": "163352.40",
+  "bank_change_vendors": [
+    "V002"
+  ]
+}

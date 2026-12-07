@@ -5,24 +5,25 @@ from pathlib import Path
 
 import pytest
 
-from prg.rules import normalise_invoice_number, parse_amount, parse_date, run
+from prg.rules import normalise_invoice_number, parse_amount, parse_date, parse_rate, run
 
 CASES = sorted(p for p in (Path(__file__).parent / "cases").iterdir() if p.is_dir())
+BLIND = sorted(p for p in (Path(__file__).parent / "blind").iterdir() if p.is_dir())  # made by a separate judge-like author
 
 
-@pytest.mark.parametrize("case", CASES, ids=[c.name for c in CASES])
+@pytest.mark.parametrize("case", CASES + BLIND, ids=[f"{c.parent.name}/{c.name}" for c in CASES + BLIND])
 def test_engine_matches_hand_worked_answer(case: Path):
     expected = json.loads((case / "expected.json").read_text())
     result = run(case)
     assert result["pack_status"] == expected["pack_status"], result.get("problems")
-    got = {(r["vendor_id"], normalise_invoice_number(r["invoice_number"])): (r["decision"], r["reasons"])
+    got = {(r["vendor_id"], normalise_invoice_number(r["invoice_number"])): (r["decision"], sorted(r["reasons"]))
            for r in result["invoices"]}
-    want = {(r["vendor_id"], normalise_invoice_number(r["invoice_number"])): (r["decision"], r["reasons"])
+    want = {(r["vendor_id"], normalise_invoice_number(r["invoice_number"])): (r["decision"], sorted(r["reasons"]))
             for r in expected["invoices"]}
     assert got == want
     assert result["payable_total"] == expected["payable_total"]
     assert result["held_total"] == expected["held_total"]
-    assert result["bank_change_vendors"] == expected["bank_change_vendors"]
+    assert sorted(result["bank_change_vendors"]) == sorted(expected["bank_change_vendors"])
 
 
 def test_every_figure_has_a_source():
@@ -60,7 +61,8 @@ def test_not_amounts(text):
 
 
 @pytest.mark.parametrize("text", ["2026-12-01", "01-12-2026", "1/12/2026", "01.12.2026", "1-Dec-2026", "1 Dec 26",
-                                  "01-December-2026"])
+                                  "01-December-2026", "2026/12/01", "2026.12.01", "01-12-26", "1/12/26",
+                                  "2026-12-01 00:00:00", "01/12/2026 10:30", "01/12/2026 10:30 AM"])
 def test_dates_day_first(text):
     assert parse_date(text).isoformat() == "2026-12-01"
 
@@ -103,3 +105,13 @@ def test_damaged_account_is_a_missing_field_not_a_bank_change(tmp_path):
     assert first["decision"] == "HOLD" and first["reasons"] == ["R1"]
     assert "spreadsheet" in first["details"][0]
     assert result["bank_change_vendors"] == []
+
+
+@pytest.mark.parametrize("text,value", [("18", "18"), ("18%", "18"), ("5 %", "5"), ("0", "0")])
+def test_gst_rate_may_be_a_percentage(text, value):
+    assert parse_rate(text) == Decimal(value)
+
+
+@pytest.mark.parametrize("a,b", [("KF_INV_101", "KF-INV-101"), ("KF#INV#101", "KF-INV-101"), ("KF–INV–101", "KF-INV-101")])
+def test_any_punctuation_is_a_break(a, b):
+    assert normalise_invoice_number(a) == normalise_invoice_number(b)

@@ -5,11 +5,18 @@ the agent. All data is made up.
 
 ## 1. Input format
 
-A **payment pack** is one folder with these five CSV files. Column names must match (case, extra
-spaces, and a space or hyphen in place of `_` are ignored); extra columns are ignored. Amounts are in
-rupees and may contain commas or a ₹ sign. Dates are `YYYY-MM-DD` or day first (`01-12-2026`,
-`1/12/2026`, `1-Dec-2026`); month-first dates such as `12/31/2026` are not read. Row numbers below
-are spreadsheet rows (the header is row 1).
+A **payment pack** is one folder with these five files, saved as CSV (comma-, semicolon- or
+tab-separated; the case of the file name does not matter). Column names must match (case, extra spaces,
+and a space or hyphen in place of `_` are ignored); extra columns are ignored. Row numbers below are
+spreadsheet rows (the header is row 1).
+
+- **Amounts and quantities** may contain commas or a ₹ / Rs / INR sign (`1,23,456.50`, `₹ 4,720`); a
+  GST rate may end in `%`. A negative number is not accepted (credit notes are out of scope) and counts
+  as unreadable.
+- **Dates** are year first (`2026-12-01`, `2026/12/01`) or day first (`01-12-2026`, `1/12/26`,
+  `01.12.2026`, `1-Dec-2026`); a time after the date is ignored. A date with the year last is always
+  read day first: `12/01/2026` is 12 January, and `12/31/2026` cannot be read.
+- **IDs and IFSC codes** ignore case (`v001` = `V001`). **Bank accounts** ignore spaces and dashes.
 
 Editing in Excel or Google Sheets is fine. Excel shows a long `bank_account` as `5.01E+13` and saves
 it that way, losing digits: the sample accounts are 11 digits so this does not happen. If it does, a
@@ -25,7 +32,9 @@ damaged account in `invoices.csv` is R1 (not R8), and in `vendors.csv` it stops 
 
 Rows with the same vendor and the same invoice number (see "same number" in R6) form **one invoice**.
 
-The four reference files must be complete and well-formed. Put the hard cases in `invoices.csv`.
+The four reference files must be complete and well-formed: every cell filled, numbers and dates
+readable, each `vendor_id` once in `vendors.csv`, and each PO item once in `purchase_orders.csv`.
+Otherwise the pack stops (a "bad row"). Put the hard cases in `invoices.csv`.
 
 ## 2. How to make a new case
 
@@ -52,19 +61,25 @@ Check each invoice line against the rules below. An invoice is **PAY** only if *
 | **R2 Unknown vendor or PO** | the vendor is not in vendors.csv, or the PO does not exist, belongs to another vendor, or has no line for that item |
 | **R3 Billed more than received** | the quantity is more than the receipts still unbilled for that PO line (see below) |
 | **R4 Price above PO** | unit_price > PO unit_price × 1.02 (exactly 2% above is allowed) |
-| **R5 Math error** | taxable_value ≠ qty × unit_price, or gst_amount ≠ taxable_value × gst_rate ÷ 100, or total ≠ taxable_value + gst_amount (each beyond ₹1); or the GST rate differs from the PO's |
+| **R5 Math error** | taxable_value ≠ qty × unit_price, or gst_amount ≠ taxable_value × gst_rate ÷ 100, or total ≠ taxable_value + gst_amount (each beyond ₹1); or the GST rate differs from the PO's. Only values that can be read are compared: an empty or unreadable one is R1 only |
 | **R6 Duplicate** | the vendor already has this number in paid_history.csv; or the invoice's lines write the number in different ways; or one invoice bills the same PO item on two lines |
 | **R7 Possible duplicate** | not R6, and the same vendor has a paid invoice, or an earlier invoice in this pack, with the same date and the same total (within ₹1) under another number |
-| **R8 Bank account changed** | any line's bank_account or ifsc differs from vendors.csv |
+| **R8 Bank account changed** | any line's bank_account or ifsc, where filled in, differs from vendors.csv (an empty one is R1, and both can apply). Not checked for an unknown vendor (R2) |
 
-**Same number (R6):** ignore case; treat dashes, slashes, spaces and dots as breaks, and also break
-between letters and digits; drop leading zeros in each number part. So `INV-0101` = `inv101` =
+**R7 in detail:** an invoice's date is the date on its lines (if its lines have different dates, R7 is
+not checked) and its total is the sum of its lines' `total_amount` (if one cannot be read, R7 is not
+checked). "Earlier" means higher up in `invoices.csv`, whether that invoice is PAY or HOLD.
+
+**Same number (R6):** ignore case; treat any character that is not a letter or digit (dash, slash,
+space, dot, underscore, `#`) as a break, and also break between letters and digits; drop leading zeros
+in each number part. So `INV-0101` = `inv101` =
 `INV/101`, and `DST/2025/0098` = `DST-2025-98`, but `INV-1010` ≠ `INV-101`.
 
 **Received quantity (R3):** go down invoices.csv from top to bottom. For each PO line, keep a running
 total of the quantity billed. Skip lines with R1 or R2 and invoices with R6 or R7. A line breaks R3 if
 adding it would take the running total above the sum of `qty_received` for that PO line. A line that
-breaks R3 is not added to the running total.
+breaks R3 is not added to the running total. Lines of invoices held for other reasons (R4, R5, R8)
+do count: such an invoice may still be paid once it is sorted out, so its goods are taken.
 
 **R2 lines** are not checked for R3, R4 or the GST-rate part of R5, because they have no PO line.
 

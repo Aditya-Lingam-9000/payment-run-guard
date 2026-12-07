@@ -1,0 +1,58 @@
+{
+  "case": "16_everything_payable_traps",
+  "description": "Everything payable, full of false-alarm bait: price exactly +2%, qty exactly = received, KF-INV-1010 vs paid KF-INV-101, same date as a paid invoice but other total, same total (34220) as paid IB-7781 but other date, V005 using number INV/2026/077 that V003 already has in paid history, GST rounded to rupee, taxable off by exactly 1.00, price below PO, one invoice spanning two POs.",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0170",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-1010",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0540",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "IB-7880",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "INV/2026/077",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0541",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0171",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-1011",
+      "decision": "PAY",
+      "reasons": []
+    }
+  ],
+  "payable_total": "364017.38",
+  "held_total": "0.00",
+  "bank_change_vendors": []
+}

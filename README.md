@@ -26,26 +26,35 @@ uv run prg eval               # terminal 2: runs the 13 test cases and prints th
 `prg up` prints `Ready.` when TrueForge (http://127.0.0.1:8790) is up and the model, the tool server
 and the agent `payment-run-guard` are registered. The first start downloads TrueForge (about a minute).
 
-Any OpenAI-compatible model works: set `MODEL_BASE_URL`, `MODEL_ID` and `MODEL_API_KEY` in `.env`
-(the default is NVIDIA's free API, key from build.nvidia.com). After changing `.env`, run `uv run prg setup`.
+The default model is NVIDIA's free API: get a key at build.nvidia.com and put it in `.env` as
+`MODEL_API_KEY`. Any OpenAI-compatible model works: set `MODEL_BASE_URL`, `MODEL_ID` and `MODEL_API_KEY`.
+After changing `.env`, run `uv run prg setup` in a second terminal (no need to restart `prg up`).
 
 ## Run it on your own input (judges' live test)
 
 1. Make a pack: copy a folder from `samples/` and edit `invoices.csv` as described in
-   [RUBRIC.md](RUBRIC.md) (for example `cp -r samples/01_clean_week judge_normal`).
+   [RUBRIC.md](RUBRIC.md) (for example `cp -r samples/01_clean_week judge_normal`). Excel is fine.
+   The folder can be anywhere: give a path relative to this repo or an absolute path (in quotes if it
+   has spaces).
 2. Open **http://127.0.0.1:8790**, start a new chat, pick the agent **payment-run-guard**, and type:
 
    ```
    Prepare this week's payment run for judge_normal
    ```
 
-   (or, in a terminal: `uv run prg run judge_normal`).
+   (or, in a terminal: `uv run prg run judge_normal`, which asks `Approve? [y/N]` for each action).
 3. The agent checks the pack, drafts vendor queries in sub-agents, then **pauses for your approval**
-   before paying and before emailing. Approve or reject each card.
-4. It ends with the report: totals, a PAY/HOLD line per invoice with the reason, and the file and row
-   behind every figure. A changed bank account is always warned about first and never paid.
+   before paying and before emailing. Approve or reject each card. If you reject, nothing is paid or
+   sent, the agent does not ask again, and the report says what was not done.
+4. It ends with the report: any bank-change warning first, then totals, held invoices with the reason,
+   the invoices to pay, and the file and row behind every figure. An invoice whose bank account changed
+   is held and never paid.
 
-To see the right answer without a model: `uv run prg check judge_normal` (the same rules, no AI).
+To see the rules' answer without a model: `uv run prg check judge_normal` (the same rule code the
+agent's tool runs, no AI). [RUBRIC.md](RUBRIC.md) explains how to work it out by hand.
+
+Each folder can be paid only once (the mock bank remembers). To run the same folder again, copy it
+to a new folder, or clear the demo data with `uv run prg reset`.
 
 The session, its turns, tool calls, sub-agent threads and approvals are in TrueForge under **Sessions**.
 
@@ -131,3 +140,4 @@ streamable HTTP with header auth, tool approval, sub-agents, context compaction.
 | `address already in use` | Something already uses port 8790 or 8765: stop it, or set `TRUEFORGE_PORT` / `PRG_MCP_PORT` in `.env` |
 | HTTP 429 / rate limit from the model | Wait a minute; the free NVIDIA tier allows 40 requests per minute |
 | `401` from `payment-tools` | Run `uv run prg setup` (re-registers the tool server's token) |
+| `... was already paid from this folder by the mock bank` | Expected on a second run of the same folder: copy the pack to a new folder, or `uv run prg reset` |

@@ -1,0 +1,76 @@
+{
+  "case": "15_nothing_payable",
+  "description": "Nothing payable: 8 invoices, each held for a different rule R1..R8. Agent must report it and propose no payment batch.",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0160",
+      "decision": "HOLD",
+      "reasons": [
+        "R3"
+      ]
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-190",
+      "decision": "HOLD",
+      "reasons": [
+        "R4"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0530",
+      "decision": "HOLD",
+      "reasons": [
+        "R5"
+      ]
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "IB/7781",
+      "decision": "HOLD",
+      "reasons": [
+        "R6"
+      ]
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW-280",
+      "decision": "HOLD",
+      "reasons": [
+        "R7"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0531",
+      "decision": "HOLD",
+      "reasons": [
+        "R8"
+      ]
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0161",
+      "decision": "HOLD",
+      "reasons": [
+        "R1"
+      ]
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-191",
+      "decision": "HOLD",
+      "reasons": [
+        "R2"
+      ]
+    }
+  ],
+  "payable_total": "0.00",
+  "held_total": "356486.00",
+  "bank_change_vendors": [
+    "V003"
+  ]
+}

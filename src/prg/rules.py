@@ -28,6 +28,8 @@ FILES = {
                      "unit_price", "taxable_value", "gst_rate", "gst_amount", "total_amount", "bank_account", "ifsc"],
 }
 
+ID_COLUMNS = ("vendor_id", "po_number", "item_code")  # matched without regard to case
+
 REASONS = {
     "R1": "MISSING_FIELD",
     "R2": "UNKNOWN_VENDOR_OR_PO",
@@ -71,25 +73,33 @@ def parse_amount(text: str) -> Decimal | None:
         return None
 
 
+def parse_rate(text: str) -> Decimal | None:
+    """A GST rate: a number, optionally with % (a spreadsheet cell formatted as a percentage)."""
+    return parse_amount(text.strip().removesuffix("%"))
+
+
 MONTHS = {m: n for n, m in enumerate(["JAN", "FEB", "MAR", "APR", "MAY", "JUN",
                                         "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"], start=1)}
 
 
 def parse_date(text: str) -> date | None:
-    """YYYY-MM-DD, or day first as spreadsheets in India save it: 01-12-2026, 01/12/2026, 01.12.2026,
-    1-Dec-2026, 1 Dec 26. None if invalid."""
-    text = text.strip()
+    """YYYY-MM-DD (or with / or .), or day first as spreadsheets in India save it: 01-12-2026, 1/12/26,
+    01.12.2026, 1-Dec-2026, 1 Dec 26. A time after the date (05/12/2026 10:30) is ignored. None if invalid."""
+    text = re.sub(r"\s+\d{1,2}:\d{2}(:\d{2})?(\s*[AaPp][Mm])?$", "", text.strip())
     try:
-        if m := re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})", text):
+        if m := re.fullmatch(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", text):
             return date(int(m[1]), int(m[2]), int(m[3]))
-        if m := re.fullmatch(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})", text):
-            return date(int(m[3]), int(m[2]), int(m[1]))
+        if m := re.fullmatch(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})", text):
+            return date(_year(m[3]), int(m[2]), int(m[1]))
         if m := re.fullmatch(r"(\d{1,2})[- ]([A-Za-z]{3})[A-Za-z]*[- ,]+(\d{2}|\d{4})", text):
-            year = int(m[3]) + (2000 if len(m[3]) == 2 else 0)
-            return date(year, MONTHS[m[2].upper()], int(m[1])) if m[2].upper() in MONTHS else None
+            return date(_year(m[3]), MONTHS[m[2].upper()], int(m[1])) if m[2].upper() in MONTHS else None
     except ValueError:
         return None
     return None
+
+
+def _year(text: str) -> int:
+    return int(text) + (2000 if len(text) == 2 else 0)
 
 
 def clean_account(text: str) -> str:
@@ -113,13 +123,44 @@ def read_text(path: Path) -> str:
         return path.read_text(encoding="cp1252", errors="replace")
 
 
+def csv_reader(text: str):
+    """A csv reader for comma-, semicolon- or tab-separated text (spreadsheets save all three)."""
+    first = text.split("\n", 1)[0]
+    delimiter = max(",;\t", key=first.count) if any(d in first for d in ",;\t") else ","
+    return csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
+
+
+def find_file(folder: Path, name: str) -> Path | None:
+    """folder/name, ignoring the case of the file name (Invoices.csv on a case-sensitive disk)."""
+    path = folder / name
+    if path.is_file():
+        return path
+    return next((p for p in folder.iterdir() if p.is_file() and p.name.lower() == name), None)
+
+
+def parse_csv(path: Path) -> tuple[list[str] | None, list[tuple[int, dict[str, str]]]]:
+    """(header as written, [(spreadsheet row, {normalised column: cleaned value})]) skipping blank rows.
+    The header is None for an empty file."""
+    reader = csv_reader(read_text(path))
+    header = next(reader, None)
+    if header is None:
+        return None, []
+    names = [normalise_header(h) for h in header]
+    return header, [(row, _clean_record(names, values))
+                    for row, values in enumerate(reader, start=2) if any(v.strip() for v in values)]
+
+
 def read_records(path: Path) -> list[tuple[int, dict[str, str]]]:
-    """(spreadsheet row, {normalised column: stripped value}) for every non-blank row."""
-    with io.StringIO(read_text(path), newline="") as f:
-        reader = csv.reader(f)
-        names = [normalise_header(h) for h in next(reader, [])]
-        return [(row, {n: v.strip() for n, v in zip(names, values)})
-                for row, values in enumerate(reader, start=2) if any(v.strip() for v in values)]
+    return parse_csv(path)[1]
+
+
+def _clean_record(names: list[str], values: list[str]) -> dict[str, str]:
+    values = values + [""] * (len(names) - len(values))
+    record = {n: v.strip() for n, v in zip(names, values)}
+    for column in ID_COLUMNS:
+        if column in record:
+            record[column] = record[column].upper()
+    return record
 
 
 def money(value: Decimal) -> str:
@@ -183,28 +224,22 @@ class Pack:
 
 
 def _read(folder: Path, name: str, problems: list[str]) -> list[tuple[int, dict[str, str]]] | None:
-    path = folder / name
-    if not path.is_file():
-        problems.append(f"{name} is missing")
+    path = find_file(folder, name)
+    if path is None:
+        stem = name.removesuffix(".csv")
+        other = sorted(p.name for p in folder.iterdir() if p.is_file() and p.stem.lower() == stem
+                       and p.suffix.lower() in (".xlsx", ".xls", ".ods", ".numbers", ".txt", ".tsv"))
+        hint = f" (found {other[0]}: save it as CSV, e.g. File > Save As > CSV UTF-8)" if other else ""
+        problems.append(f"{name} is missing{hint}")
         return None
-    with io.StringIO(read_text(path), newline="") as f:
-        reader = csv.reader(f)
-        header = next(reader, None)
-        if header is None:
-            problems.append(f"{name} is empty")
-            return None
-        names = [normalise_header(h) for h in header]
-        missing = [c for c in FILES[name] if c not in names]
-        if missing:
-            found = ", ".join(h.strip() for h in header)
-            problems.append(f"{name} is missing column(s) {', '.join(missing)} (found: {found})")
-            return None
-        rows = []
-        for line_no, values in enumerate(reader, start=2):
-            if not any(v.strip() for v in values):
-                continue  # blank line
-            values = values + [""] * (len(names) - len(values))
-            rows.append((line_no, {n: v.strip() for n, v in zip(names, values)}))
+    header, rows = parse_csv(path)
+    if header is None:
+        problems.append(f"{name} is empty")
+        return None
+    missing = [c for c in FILES[name] if c not in {normalise_header(h) for h in header}]
+    if missing:
+        problems.append(f"{name} is missing column(s) {', '.join(missing)} (found: {', '.join(h.strip() for h in header)})")
+        return None
     limit = MAX_INVOICE_ROWS if name == "invoices.csv" else MAX_REFERENCE_ROWS
     if len(rows) > limit:
         problems.append(f"{name} has {len(rows)} rows; the limit is {limit}")
@@ -225,8 +260,8 @@ def load_pack(folder: str | Path) -> Pack:
         if not value:
             problems.append(f"{name} row {row}: {field_name} is empty")
             return None
-        if kind == "amount":
-            parsed = parse_amount(value)
+        if kind in ("amount", "rate"):
+            parsed = parse_rate(value) if kind == "rate" else parse_amount(value)
             if parsed is None:
                 problems.append(f"{name} row {row}: {field_name} '{value}' is not a number")
             return parsed
@@ -258,7 +293,7 @@ def load_pack(folder: str | Path) -> Pack:
         item = need("purchase_orders.csv", row, "item_code", v["item_code"])
         q = need("purchase_orders.csv", row, "qty_ordered", v["qty_ordered"], "amount")
         price = need("purchase_orders.csv", row, "unit_price", v["unit_price"], "amount")
-        rate = need("purchase_orders.csv", row, "gst_rate", v["gst_rate"], "amount")
+        rate = need("purchase_orders.csv", row, "gst_rate", v["gst_rate"], "rate")
         if None in (po, vid, item, q, price, rate):
             continue
         if po in po_vendor and po_vendor[po] != vid:
@@ -329,6 +364,11 @@ class Invoice:
         return sum((ln.values.get("total_amount", Decimal(0)) for ln in self.lines), Decimal(0))
 
     @property
+    def total_known(self) -> bool:
+        """Every line's total_amount could be read (R7 compares totals only then)."""
+        return all("total_amount" in ln.values for ln in self.lines)
+
+    @property
     def invoice_date(self) -> date | None:
         dates = {ln.invoice_date for ln in self.lines}
         return dates.pop() if len(dates) == 1 else None
@@ -354,7 +394,7 @@ def _parse_line(row: int, raw: dict[str, str]) -> Line:
             line.flag("R1", f"invoices.csv row {row}: {name} is empty")
     for name in NUMERIC:
         if raw[name]:
-            value = parse_amount(raw[name])
+            value = parse_rate(raw[name]) if name == "gst_rate" else parse_amount(raw[name])
             if value is None:
                 why = ("is negative (credit notes are not handled here)" if raw[name].strip().startswith("-")
                        else "is not a number")
@@ -428,8 +468,11 @@ def check_pack(pack: Pack) -> dict:
             if ln.raw["bank_account"] and spreadsheet_damaged(ln.raw["bank_account"]):
                 ln.flag("R1", f"invoices.csv row {ln.row}: bank_account '{ln.raw['bank_account']}' was damaged by a "
                               f"spreadsheet (scientific notation); restore the full account number")
-            elif vendor and ln.raw["bank_account"] and ln.raw["ifsc"]:
-                if clean_account(ln.raw["bank_account"]) != vendor.bank_account or ln.raw["ifsc"].strip().upper() != vendor.ifsc:
+            elif vendor and (ln.raw["bank_account"] or ln.raw["ifsc"]):
+                # Either field that is present and different is a bank change (a blank one is also R1).
+                account_differs = bool(ln.raw["bank_account"]) and clean_account(ln.raw["bank_account"]) != vendor.bank_account
+                ifsc_differs = bool(ln.raw["ifsc"]) and ln.raw["ifsc"].strip().upper() != vendor.ifsc
+                if account_differs or ifsc_differs:
                     ln.flag("R8", f"invoices.csv row {ln.row}: pay-to account {ln.raw['bank_account']} / {ln.raw['ifsc']} "
                                   f"differs from the verified {vendor.bank_account} / {vendor.ifsc} (vendors.csv row {vendor.row})")
 
@@ -454,7 +497,7 @@ def check_pack(pack: Pack) -> dict:
                 if len(rows) > 1:
                     inv.flag("R6", f"{item} on {po} is billed {len(rows)} times in this invoice "
                                    f"(invoices.csv rows {', '.join(map(str, rows))})")
-        if "R6" not in inv.reasons and inv.key[0] != "?" and inv.invoice_date and not any("R1" in ln.reasons for ln in inv.lines):
+        if "R6" not in inv.reasons and inv.key[0] != "?" and inv.invoice_date and inv.total_known:
             for p in pack.paid:
                 if (p.vendor_id == inv.vendor_id and p.invoice_date == inv.invoice_date
                         and abs(p.total_amount - inv.total) <= TOLERANCE):
@@ -462,7 +505,7 @@ def check_pack(pack: Pack) -> dict:
                                    f"{p.invoice_number} (paid_history.csv row {p.row})")
                     inv.references.append(f"paid_history.csv row {p.row}")
             for other in seen:
-                if (other.vendor_id == inv.vendor_id and other.invoice_date == inv.invoice_date
+                if (other.vendor_id == inv.vendor_id and other.total_known and other.invoice_date == inv.invoice_date
                         and abs(other.total - inv.total) <= TOLERANCE):
                     inv.flag("R7", f"same vendor, date ({other.invoice_date}) and total ({money(other.total)}) as invoice "
                                    f"{other.invoice_number} earlier in this pack (invoices.csv row {other.lines[0].row})")

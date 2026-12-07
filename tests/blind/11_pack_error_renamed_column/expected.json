@@ -1,0 +1,13 @@
+{
+  "case": "11_pack_error_renamed_column",
+  "description": "Sample 01 with invoices.csv column qty_billed renamed to 'quantity'.",
+  "pack_status": "PACK_ERROR",
+  "error": {
+    "file": "invoices.csv",
+    "problem": "column qty_billed missing (renamed to 'quantity')"
+  },
+  "invoices": [],
+  "payable_total": "0.00",
+  "held_total": "0.00",
+  "bank_change_vendors": []
+}

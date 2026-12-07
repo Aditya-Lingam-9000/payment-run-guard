@@ -5,6 +5,7 @@
     prg run <pack>         run the agent on one pack in this terminal (asks you before each approval)
     prg eval [cases...]    run the test set through the agent and print the score
     prg check <pack>       the rules alone, no model (to check an answer by hand)
+    prg reset              forget past runs, mock payments and mock emails (start a demo afresh)
 """
 from __future__ import annotations
 
@@ -149,6 +150,17 @@ def run(pack: str) -> None:
           f" · {len(result.tool_calls)} tool calls · {result.sub_agents} sub-agents\nTrueForge session: {result.url}")
 
 
+def reset() -> None:
+    """Delete the mock systems' files under var/ (not TrueForge's database, not eval results)."""
+    import shutil
+
+    for name in ("runs", "mock_bank", "outbox"):
+        path = service.VAR / name
+        count = sum(1 for _ in path.iterdir()) if path.is_dir() else 0
+        shutil.rmtree(path, ignore_errors=True)
+        print(f"removed {path} ({count} entries)")
+
+
 def main(argv: list[str] | None = None) -> None:
     load_env()
     parser = argparse.ArgumentParser(prog="prg", description="Payment Run Guard")
@@ -164,6 +176,7 @@ def main(argv: list[str] | None = None) -> None:
     e.add_argument("--pause", type=float, default=5.0, help="seconds between cases (rate limits)")
     c = sub.add_parser("check", help="the rules alone, no model")
     c.add_argument("pack")
+    sub.add_parser("reset", help="forget past runs, mock payments and mock emails (TrueForge sessions stay)")
     args = parser.parse_args(argv)
 
     if args.command == "up":
@@ -186,6 +199,8 @@ def main(argv: list[str] | None = None) -> None:
         evaluate(args.cases, pause=args.pause)
     elif args.command == "check":
         print(json.dumps(rules.run(service.resolve_pack(args.pack)), indent=2))
+    elif args.command == "reset":
+        reset()
 
 
 if __name__ == "__main__":

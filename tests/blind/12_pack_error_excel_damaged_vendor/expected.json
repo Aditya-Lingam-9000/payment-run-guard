@@ -1,0 +1,13 @@
+{
+  "case": "12_pack_error_excel_damaged_vendor",
+  "description": "Sample 03 with V004's verified bank_account saved by Excel as 3.45679E+10 (RUBRIC: in vendors.csv this stops the pack).",
+  "pack_status": "PACK_ERROR",
+  "error": {
+    "file": "vendors.csv",
+    "problem": "row 5 (V004) bank_account damaged by Excel: 3.45679E+10"
+  },
+  "invoices": [],
+  "payable_total": "0.00",
+  "held_total": "0.00",
+  "bank_change_vendors": []
+}

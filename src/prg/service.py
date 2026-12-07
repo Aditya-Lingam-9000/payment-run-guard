@@ -7,6 +7,7 @@ Mock systems write files under var/: var/runs/<run_id>/, var/mock_bank/, var/out
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import os
 import secrets
@@ -59,6 +60,33 @@ def actions(run_id: str) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines()] if path.is_file() else []
 
 
+def fingerprint(folder: Path) -> str:
+    """A hash of the five pack files, to notice a pack edited after it was checked."""
+    digest = hashlib.sha256()
+    for name in rules.FILES:
+        path = rules.find_file(folder, name)
+        digest.update(name.encode() + b"\0" + (path.read_bytes() if path else b"<missing>") + b"\0")
+    return digest.hexdigest()
+
+
+def _unchanged(result: dict) -> None:
+    if fingerprint(Path(result["pack"])) != result.get("fingerprint"):
+        raise ToolError(f"the files in {result['pack']} changed after they were checked in {result['run_id']}. "
+                        "Nothing was done. Call check_payment_pack again and use the new run_id.")
+
+
+def _ledger() -> list[dict]:
+    path = VAR / "mock_bank" / "ledger.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.is_file() else []
+
+
+def _paid_before(result: dict, inv: dict, ledger: list[dict]) -> dict | None:
+    """The mock bank's record of this invoice from this pack folder, if any run already paid it."""
+    number = rules.normalise_invoice_number(inv["invoice_number"])
+    return next((e for e in ledger if e["pack"] == result["pack"] and e["vendor_id"] == inv["vendor_id"]
+                 and e["number"] == number), None)
+
+
 def resolve_pack(pack: str) -> Path:
     candidate = Path(pack).expanduser()
     for path in ([candidate] if candidate.is_absolute() else [HOME / candidate, Path.cwd() / candidate]):
@@ -94,6 +122,7 @@ def check_payment_pack(pack: str) -> dict:
     result = rules.run(folder)
     run_id = f"run-{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
     result["run_id"] = run_id
+    result["fingerprint"] = fingerprint(folder)
     for inv in result["invoices"]:
         inv["ref"] = ref(inv)
     _save_run(run_id, result)
@@ -190,6 +219,7 @@ def get_invoice_evidence(run_id: str, invoice_ref: str) -> dict:
     """The raw CSV rows behind one invoice: its lines, PO lines, receipts, paid records, vendor record."""
     result = load_run(run_id)
     inv = _find(result, invoice_ref)
+    _unchanged(result)
     folder = Path(result["pack"])
     wanted: dict[str, set[int]] = {}
     for source in inv["sources"]:
@@ -197,7 +227,7 @@ def get_invoice_evidence(run_id: str, invoice_ref: str) -> dict:
         wanted.setdefault(name, set()).add(int(row))
     evidence: dict[str, list[dict]] = {}
     for name in sorted(set(wanted) | {"vendors.csv"}):
-        for row_no, record in rules.read_records(folder / name):
+        for row_no, record in rules.read_records(rules.find_file(folder, name)):
             if row_no in wanted.get(name, set()) or (name == "vendors.csv" and record.get("vendor_id") == inv["vendor_id"]):
                 evidence.setdefault(name, []).append({"row": row_no, **record})
     return {"ref": inv["ref"], "decision": inv["decision"], "reasons": inv["reasons"], "details": inv["details"],
@@ -323,6 +353,8 @@ def submit_payment_batch(run_id: str, invoices: list[str], expected_total: str) 
         raise ToolError("this pack could not be checked; nothing can be paid")
     if not invoices:
         raise ToolError("the batch is empty; if nothing is payable, do not submit a batch")
+    _unchanged(result)
+    ledger = _ledger()
     if [i.strip().upper() for i in invoices] == [ALL_PAY]:
         invoices = [i["ref"] for i in result["invoices"] if i["decision"] == "PAY" and not _submitted(run_id, i["ref"])]
         if not invoices:
@@ -334,6 +366,9 @@ def submit_payment_batch(run_id: str, invoices: list[str], expected_total: str) 
             problems.append(f"{inv['ref']} is on HOLD ({', '.join(inv['reasons'])}) and can never be paid")
         elif _submitted(run_id, inv["ref"]) or inv in chosen:
             problems.append(f"{inv['ref']} is already in a payment batch")
+        elif earlier := _paid_before(result, inv, ledger):
+            problems.append(f"{inv['ref']} was already paid from this folder by the mock bank in "
+                            f"{earlier['reference']} ({earlier['run_id']}, {earlier['at']})")
         else:
             chosen.append(inv)
     if problems:
@@ -364,6 +399,13 @@ def submit_payment_batch(run_id: str, invoices: list[str], expected_total: str) 
         for n, (vid, t) in enumerate(transfers.items(), start=1):
             w.writerow([n, t["beneficiary"], t["account"], t["ifsc"], rules.money(t["amount"]),
                         f"{vid} invoices {' '.join(t['invoices'])}"])
+    now = datetime.now().isoformat(timespec="seconds")
+    with open(bank / "ledger.jsonl", "a") as f:
+        for inv in chosen:
+            f.write(json.dumps({"pack": result["pack"], "vendor_id": inv["vendor_id"],
+                                "number": rules.normalise_invoice_number(inv["invoice_number"]),
+                                "invoice_number": inv["invoice_number"], "total": inv["total"],
+                                "reference": reference, "run_id": run_id, "at": now}) + "\n")
     refs = [i["ref"] for i in chosen]
     _log(run_id, "submit_payment_batch", {"invoices": refs, "total": rules.money(total), "reference": reference,
                                           "file": str(path)})
@@ -374,7 +416,7 @@ def submit_payment_batch(run_id: str, invoices: list[str], expected_total: str) 
 
 
 def _vendor_master(folder: Path) -> dict[str, dict]:
-    return {r["vendor_id"]: r for _, r in rules.read_records(folder / "vendors.csv")}
+    return {r["vendor_id"]: r for _, r in rules.read_records(rules.find_file(folder, "vendors.csv"))}
 
 
 def send_vendor_queries(run_id: str, queries: list[dict]) -> dict:
@@ -382,6 +424,8 @@ def send_vendor_queries(run_id: str, queries: list[dict]) -> dict:
     result = load_run(run_id)
     if not queries:
         raise ToolError("no queries given")
+    if result["pack_status"] == "OK":
+        _unchanged(result)
     vendors = _vendor_master(Path(result["pack"])) if result["pack_status"] == "OK" else {}
     problems, prepared = [], []
     for q in queries:

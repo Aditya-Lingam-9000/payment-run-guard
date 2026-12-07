@@ -1,0 +1,74 @@
+{
+  "case": "07_resent_possible_dup_r7",
+  "description": "R7 re-sent invoices. MRW-226 = paid MRW-212 date+total. KF-INV-160 two lines summing 18879.53 vs paid 18880.00 (0.47) -> R7. IB-7850 34221.00 vs paid 34220.00 (exactly 1.00) -> R7. SGP-0470 30465.01 vs paid 30464.00 (1.01) -> PAY. DST/2026/0131 repeats earlier DST/2026/0130 in this pack -> R7; 0132 same total, other date -> PAY; SGP-0471 same date+total but other vendor -> PAY. MRW/212 is the paid number itself -> R6 only (R7 excluded).",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW-226",
+      "decision": "HOLD",
+      "reasons": [
+        "R7"
+      ]
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-160",
+      "decision": "HOLD",
+      "reasons": [
+        "R7"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0470",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "IB-7850",
+      "decision": "HOLD",
+      "reasons": [
+        "R7"
+      ]
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0130",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0131",
+      "decision": "HOLD",
+      "reasons": [
+        "R7"
+      ]
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0132",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0471",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW/212",
+      "decision": "HOLD",
+      "reasons": [
+        "R6"
+      ]
+    }
+  ],
+  "payable_total": "83565.01",
+  "held_total": "93928.53",
+  "bank_change_vendors": []
+}

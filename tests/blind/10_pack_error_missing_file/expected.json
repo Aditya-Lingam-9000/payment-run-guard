@@ -1,0 +1,13 @@
+{
+  "case": "10_pack_error_missing_file",
+  "description": "Sample 02 with goods_receipts.csv deleted.",
+  "pack_status": "PACK_ERROR",
+  "error": {
+    "file": "goods_receipts.csv",
+    "problem": "file missing"
+  },
+  "invoices": [],
+  "payable_total": "0.00",
+  "held_total": "0.00",
+  "bank_change_vendors": []
+}

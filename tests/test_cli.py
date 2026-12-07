@@ -24,3 +24,12 @@ def test_token_fills_the_empty_line_once(tmp_path, monkeypatch):
     monkeypatch.delenv("PRG_MCP_TOKEN")
     cli.load_env(env)
     assert cli.ensure_token() == token
+
+
+def test_reset_clears_mock_systems_only(tmp_path, monkeypatch):
+    from prg import cli, service
+    monkeypatch.setattr(service, "VAR", tmp_path)
+    for name in ("runs/run-1", "mock_bank", "outbox/run-1", "trueforge", "eval/1"):
+        (tmp_path / name).mkdir(parents=True)
+    cli.reset()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["eval", "trueforge"]

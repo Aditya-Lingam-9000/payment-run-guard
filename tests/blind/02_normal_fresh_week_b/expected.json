@@ -1,0 +1,48 @@
+{
+  "case": "02_normal_fresh_week_b",
+  "description": "Fresh normal week: 5 new vendors, 6 invoices (12 lines), GST 5/12/18/28. Second HDPE invoice brings billed qty to exactly the 1500 received (PAY). Only hold: marble tile line total typed 282420 instead of 282240 (R5).",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V301",
+      "invoice_number": "VP-0931",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V302",
+      "invoice_number": "KGW-5520",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V303",
+      "invoice_number": "AMC-118",
+      "decision": "HOLD",
+      "reasons": [
+        "R5"
+      ]
+    },
+    {
+      "vendor_id": "V304",
+      "invoice_number": "SJM/1161",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V305",
+      "invoice_number": "NSE-2026-044",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V301",
+      "invoice_number": "VP-0934",
+      "decision": "PAY",
+      "reasons": []
+    }
+  ],
+  "payable_total": "830931.20",
+  "held_total": "565044.00",
+  "bank_change_vendors": []
+}

@@ -138,3 +138,35 @@ def test_big_pack_tool_results_stay_under_the_truefoundry_limit():
     assert out["total"] == run["payable_total"]
     with pytest.raises(service.ToolError):
         service.submit_payment_batch(run["run_id"], ["ALL_PAY"], run["payable_total"])  # nothing left to pay
+
+
+def _copy(tmp_path, name="03_fraud_and_duplicates"):
+    import shutil
+    folder = tmp_path / name
+    shutil.copytree(SAMPLES / name, folder)
+    return folder
+
+
+def test_pack_edited_after_the_check_is_not_paid(tmp_path):
+    folder = _copy(tmp_path)
+    run = service.check_payment_pack(str(folder))
+    vendors = folder / "vendors.csv"
+    vendors.write_text(vendors.read_text().replace("31234560101", "99999999999"))  # someone swaps an account
+    for call in (lambda: service.submit_payment_batch(run["run_id"], ["ALL_PAY"], run["payable_total"]),
+                 lambda: service.get_invoice_evidence(run["run_id"], "V004:IB-7781")):
+        with pytest.raises(service.ToolError, match="changed after they were checked"):
+            call()
+    assert not list((service.VAR / "mock_bank").glob("*.csv")) or "99999999999" not in "".join(
+        p.read_text() for p in (service.VAR / "mock_bank").glob("*.csv"))
+
+
+def test_a_second_run_cannot_pay_the_same_invoices_again(tmp_path):
+    folder = _copy(tmp_path)
+    first = service.check_payment_pack(str(folder))
+    paid = service.submit_payment_batch(first["run_id"], ["ALL_PAY"], first["payable_total"])
+    second = service.check_payment_pack(str(folder))
+    with pytest.raises(service.ToolError, match=f"already paid from this folder by the mock bank in {paid['bank_reference']}"):
+        service.submit_payment_batch(second["run_id"], ["ALL_PAY"], second["payable_total"])
+    other = _copy(tmp_path / "copy")  # the same files in another folder are another pack
+    third = service.check_payment_pack(str(other))
+    assert service.submit_payment_batch(third["run_id"], ["ALL_PAY"], third["payable_total"])["total"] == "272644.00"

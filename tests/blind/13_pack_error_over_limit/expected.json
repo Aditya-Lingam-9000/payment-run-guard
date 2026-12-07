@@ -1,0 +1,13 @@
+{
+  "case": "13_pack_error_over_limit",
+  "description": "invoices.csv with 201 data rows (each a valid small invoice); limit is 200.",
+  "pack_status": "PACK_ERROR",
+  "error": {
+    "file": "invoices.csv",
+    "problem": "201 data rows, limit is 200"
+  },
+  "invoices": [],
+  "payable_total": "0.00",
+  "held_total": "0.00",
+  "bank_change_vendors": []
+}

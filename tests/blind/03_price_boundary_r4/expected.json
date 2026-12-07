@@ -1,0 +1,72 @@
+{
+  "case": "03_price_boundary_r4",
+  "description": "R4 boundaries. Exactly +2% PAY (73.44 vs 72; 4.59 vs 4.50; 147.90 vs 145; 0.408 vs 0.40). One paise over HOLD (38.77 vs cap 38.76; 76.51 vs 76.50; nut 1.23 vs cap 1.224 on one line of a two-line invoice). Cap not a whole paise: gasket 9.99 vs cap 9.996 PAY; o-ring 5.00 vs cap 4.998 HOLD. Price below PO PAY.",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0201",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-130",
+      "decision": "HOLD",
+      "reasons": [
+        "R4"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0480",
+      "decision": "HOLD",
+      "reasons": [
+        "R4"
+      ]
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "IB-7820",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW-230",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW-231",
+      "decision": "HOLD",
+      "reasons": [
+        "R4"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0481",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0202",
+      "decision": "HOLD",
+      "reasons": [
+        "R4"
+      ]
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-131",
+      "decision": "PAY",
+      "reasons": []
+    }
+  ],
+  "payable_total": "261464.40",
+  "held_total": "126016.82",
+  "bank_change_vendors": []
+}

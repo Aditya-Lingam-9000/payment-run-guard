@@ -1,0 +1,76 @@
+{
+  "case": "08_bank_change_r8",
+  "description": "R8. Account changed on line 2 only of a two-line invoice; only IFSC changed; R8+R4; already-paid invoice re-sent with new bank (R6+R8); V003 invoice carrying V001's verified account. Other invoices of V001/V002/V003 with the right bank are paid (R8 is per invoice).",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0140",
+      "decision": "HOLD",
+      "reasons": [
+        "R8"
+      ]
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-170",
+      "decision": "HOLD",
+      "reasons": [
+        "R8"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0510",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "IB-7860",
+      "decision": "HOLD",
+      "reasons": [
+        "R4",
+        "R8"
+      ]
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "mrw-212",
+      "decision": "HOLD",
+      "reasons": [
+        "R6",
+        "R8"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0511",
+      "decision": "HOLD",
+      "reasons": [
+        "R8"
+      ]
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0141",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-171",
+      "decision": "PAY",
+      "reasons": []
+    }
+  ],
+  "payable_total": "83018.00",
+  "held_total": "283790.00",
+  "bank_change_vendors": [
+    "V001",
+    "V002",
+    "V004",
+    "V005",
+    "V003"
+  ]
+}

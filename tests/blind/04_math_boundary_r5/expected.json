@@ -1,0 +1,72 @@
+{
+  "case": "04_math_boundary_r5",
+  "description": "R5 boundaries. Off by exactly 1.00 (taxable +1, GST +1, total -1, GST -1) PAY; off by 1.01 (taxable +1.01, taxable -1.01, total +1.01) HOLD; GST rate 12 vs PO 18 with consistent arithmetic HOLD; three +1.00 errors stacked on one line (3.18 over true total) PAY by the letter of the rubric; GST rounded to rupee PAY.",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0301",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0302",
+      "decision": "HOLD",
+      "reasons": [
+        "R5"
+      ]
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-140",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0490",
+      "decision": "HOLD",
+      "reasons": [
+        "R5"
+      ]
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "IB-7830",
+      "decision": "HOLD",
+      "reasons": [
+        "R5"
+      ]
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW-240",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0491",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0303",
+      "decision": "HOLD",
+      "reasons": [
+        "R5"
+      ]
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-141",
+      "decision": "PAY",
+      "reasons": []
+    }
+  ],
+  "payable_total": "177468.36",
+  "held_total": "191469.01",
+  "bank_change_vendors": []
+}

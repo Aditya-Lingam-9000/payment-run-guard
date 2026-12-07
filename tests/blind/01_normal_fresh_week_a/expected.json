@@ -1,0 +1,52 @@
+{
+  "case": "01_normal_fresh_week_a",
+  "description": "Fresh normal week: 6 new vendors, 7 invoices (15 lines), GST 5/12/18/28, one PO line billed from two receipts, paise in GST. All PAY.",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V201",
+      "invoice_number": "SE/26-27/0102",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V202",
+      "invoice_number": "NCH-2291",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V203",
+      "invoice_number": "TT-1204",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V204",
+      "invoice_number": "KOS-7781",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V205",
+      "invoice_number": "BTP-0331",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V206",
+      "invoice_number": "GAP/INV/0431",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V201",
+      "invoice_number": "SE/26-27/0103",
+      "decision": "PAY",
+      "reasons": []
+    }
+  ],
+  "payable_total": "1224238.50",
+  "held_total": "0.00",
+  "bank_change_vendors": []
+}

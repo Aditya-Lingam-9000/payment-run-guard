@@ -1,0 +1,102 @@
+{
+  "case": "09_broken_input_r1_r2",
+  "description": "Broken input. R1: blank unit_price on line 2 of 2, qty '5OOO' (letter O), GST 'N/A', date 31-11-2026, month-first 12/31/2026, qty 0 on one line. R2: unknown PO, V001's PO billed by V002, item not on PO. Negative unit_price -0.40 with positive amounts -> R5 (R1 also acceptable). PAY: amounts '37,500.00' and '₹44,250.00' (allowed), and wrap after an R2 line on an unknown PO. (KF-INV-182: a negative price is unreadable, R1, as RUBRIC section 1 now states.)",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0150",
+      "decision": "HOLD",
+      "reasons": [
+        "R1"
+      ]
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-180",
+      "decision": "HOLD",
+      "reasons": [
+        "R1"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0520",
+      "decision": "HOLD",
+      "reasons": [
+        "R1"
+      ]
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "IB-7870",
+      "decision": "HOLD",
+      "reasons": [
+        "R1"
+      ]
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW-270",
+      "decision": "HOLD",
+      "reasons": [
+        "R1"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0521",
+      "decision": "HOLD",
+      "reasons": [
+        "R2"
+      ]
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-181",
+      "decision": "HOLD",
+      "reasons": [
+        "R2"
+      ]
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0151",
+      "decision": "HOLD",
+      "reasons": [
+        "R2"
+      ]
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-182",
+      "decision": "HOLD",
+      "reasons": [
+        "R1"
+      ]
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW-271",
+      "decision": "HOLD",
+      "reasons": [
+        "R1"
+      ]
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0152",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-0522",
+      "decision": "PAY",
+      "reasons": []
+    }
+  ],
+  "payable_total": "81066.00",
+  "held_total": "377487.00",
+  "bank_change_vendors": []
+}

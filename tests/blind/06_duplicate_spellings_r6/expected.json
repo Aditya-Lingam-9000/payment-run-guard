@@ -1,0 +1,96 @@
+{
+  "case": "06_duplicate_spellings_r6",
+  "description": "R6 spellings: 'dst 2025 98', 'kf-inv-0101', 'SGP 450', 'IB7781' (letter-digit break), 'mrw.0205' (dot, case, zeros) all match paid -> R6. Not duplicates: MRW-212 billed by V003 (V005's paid number), INV-0500 (V001) and INV-500 (V004) in the same pack, KF-INV-1010 vs paid KF-INV-101, SGP-04500 vs SGP-0450. DST/2026/0120 bills the same PO item twice -> R6. MRW-260 / MRW/0260 lines form one invoice spelt two ways -> R6.",
+  "pack_status": "OK",
+  "invoices": [
+    {
+      "vendor_id": "V001",
+      "invoice_number": "dst 2025 98",
+      "decision": "HOLD",
+      "reasons": [
+        "R6"
+      ]
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "kf-inv-0101",
+      "decision": "HOLD",
+      "reasons": [
+        "R6"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP 450",
+      "decision": "HOLD",
+      "reasons": [
+        "R6"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "MRW-212",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "INV-0500",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "INV-500",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V002",
+      "invoice_number": "KF-INV-1010",
+      "decision": "PAY",
+      "reasons": []
+    },
+    {
+      "vendor_id": "V001",
+      "invoice_number": "DST/2026/0120",
+      "decision": "HOLD",
+      "reasons": [
+        "R6"
+      ]
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "MRW-260",
+      "decision": "HOLD",
+      "reasons": [
+        "R6"
+      ]
+    },
+    {
+      "vendor_id": "V004",
+      "invoice_number": "IB7781",
+      "decision": "HOLD",
+      "reasons": [
+        "R6"
+      ]
+    },
+    {
+      "vendor_id": "V005",
+      "invoice_number": "mrw.0205",
+      "decision": "HOLD",
+      "reasons": [
+        "R6"
+      ]
+    },
+    {
+      "vendor_id": "V003",
+      "invoice_number": "SGP-04500",
+      "decision": "PAY",
+      "reasons": []
+    }
+  ],
+  "payable_total": "176265.00",
+  "held_total": "145762.00",
+  "bank_change_vendors": []
+}
