@@ -221,14 +221,18 @@ def compact_sources(sources: list[str]) -> str:
     return "; ".join(parts)
 
 
+def _query_refs(result: dict) -> list[dict]:
+    """HOLD invoices that need a vendor query: R3/R4/R5/R7, no bank change, not queried by an earlier run."""
+    return [i for i in result["invoices"] if i["decision"] == "HOLD" and QUERY_REASONS & set(i["reasons"])
+            and "R8" not in i["reasons"] and not i.get("queried_earlier")]
+
+
 def _plan(result: dict) -> list[str]:
     """The steps for this pack, so the agent does not have to work them out."""
     run_id = result["run_id"]
     by_vendor: dict[str, list[str]] = {}
-    for i in result["invoices"]:
-        if i["decision"] == "HOLD" and QUERY_REASONS & set(i["reasons"]) and "R8" not in i["reasons"] \
-                and not i.get("queried_earlier"):
-            by_vendor.setdefault(i["vendor_id"], []).append(i["ref"])
+    for i in _query_refs(result):
+        by_vendor.setdefault(i["vendor_id"], []).append(i["ref"])
     steps = []
     paid = [i for i in result["invoices"] if i["decision"] == "PAY" and i.get("paid_earlier")]
     queried = [i for i in result["invoices"] if i.get("queried_earlier")]
@@ -309,19 +313,18 @@ def write_payment_report(run_id: str, notes: dict[str, str] | None = None, summa
             lines.append(f"| Already paid by an earlier run | {c['already_paid']} | {result['already_paid_total']} |")
         lines.append("")
         held = [i for i in result["invoices"] if i["decision"] == "HOLD"]
-        if held:
-            lines += [f"## Held ({len(held)})", "", "| Vendor | Invoice | Date | Amount (₹) | Why | Sources |",
-                      "|---|---|---|---:|---|---|"]
-            for i in held:
-                why = "<br>".join(i["details"])
+        if held:  # one block per invoice: a wide table is cut off in a chat window
+            lines += [f"## Held ({len(held)})", ""]
+            for n, i in enumerate(held, start=1):
+                lines.append(f"**{n}. {i['vendor_name'] or i['vendor_id']}, {i['invoice_number']}**"
+                             f"{', ' + i['invoice_date'] if i['invoice_date'] else ''}, ₹{i['total']}")
+                lines += [f"- {d}" for d in i["details"]]
                 note = notes.get(i["ref"]) or next((v for k, v in notes.items() if _same(k, i)), "")
                 if note:
-                    why += f"<br>*Next step:* {note}"
+                    lines.append(f"- *Next step:* {note}")
                 if i.get("queried_earlier"):
-                    why += f"<br>*Query already sent:* {i['queried_earlier']}"
-                lines.append(f"| {i['vendor_name'] or i['vendor_id']} | {i['invoice_number']} | {i['invoice_date']} | "
-                             f"{i['total']} | {why} | {compact_sources(i['sources'])} |")
-            lines.append("")
+                    lines.append(f"- *Query already sent:* {i['queried_earlier']}")
+                lines += [f"- *Sources:* {compact_sources(i['sources'])}", ""]
         pay = [i for i in result["invoices"] if _due(i)]
         earlier = [i for i in result["invoices"] if i["decision"] == "PAY" and i.get("paid_earlier")]
         if earlier:
@@ -370,6 +373,8 @@ def _action_lines(run_id: str, result: dict) -> list[str]:
         out.append("- **Nothing has been paid.**" if c["pay"] else
                    f"- **Nothing new has been paid:** the {c['already_paid']} payable invoice(s) were paid by an earlier run."
                    if c.get("already_paid") else "- **Nothing has been paid:** no invoice is payable this week.")
+    if _query_refs(result) and not any(a["action"] == "send_vendor_queries" for a in done):
+        out.append("- **No vendor query has been sent.**")
     return out
 
 

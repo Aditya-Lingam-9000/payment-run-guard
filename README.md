@@ -36,7 +36,8 @@ After changing `.env`, run `uv run prg setup` in a second terminal (no need to r
    [RUBRIC.md](RUBRIC.md) (for example `cp -r samples/01_clean_week judge_normal`). Excel is fine.
    The folder can be anywhere: give a path relative to this repo or an absolute path (in quotes if it
    has spaces).
-2. Open **http://127.0.0.1:8790**, start a new chat, pick the agent **payment-run-guard**, and type:
+2. Open **http://127.0.0.1:8790**. Above the message box, click **Assistant** and choose
+   **Agents ▸ payment-run-guard**. Then type:
 
    ```
    Prepare this week's payment run for judge_normal
@@ -44,10 +45,12 @@ After changing `.env`, run `uv run prg setup` in a second terminal (no need to r
 
    (or, in a terminal: `uv run prg run judge_normal`, which asks `Approve? [y/N]` for each action).
 3. The agent checks the pack, drafts vendor queries in sub-agents, then **pauses for your approval**
-   before paying and before emailing. Approve or reject each card. If you reject, nothing is paid or
+   before paying and before emailing (the box shows "2 tools need your input"; each card shows exactly
+   what will be paid or sent). Click **Approve once** on each card. To reject one, click the arrow next
+   to it, then **Deny**, then **Submit** (the reason is optional). If you reject, nothing is paid or
    sent, the agent does not ask again, and the report says what was not done.
-4. It ends with the report: any bank-change warning first, then totals, held invoices with the reason,
-   the invoices to pay, and the file and row behind every figure. An invoice whose bank account changed
+4. It ends with the report: any bank-change warning first, then totals, each held invoice with the
+   reason and next step, the invoices to pay, and the file and row behind every figure. An invoice whose bank account changed
    is held and never paid.
 
 To see the rules' answer without a model: `uv run prg check judge_normal` (the same rule code the

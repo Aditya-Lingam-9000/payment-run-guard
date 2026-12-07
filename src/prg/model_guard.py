@@ -31,6 +31,7 @@ from starlette.routing import Route
 from . import service
 
 RETRY_STATUS = {408, 409, 429, 500, 502, 503, 504, 520, 522, 524}
+LOGGED_PARAMS = ("max_tokens", "reasoning_effort", "temperature", "parallel_tool_calls")
 DROP_HEADERS = {"host", "content-length", "connection", "accept-encoding", "transfer-encoding"}
 
 
@@ -123,7 +124,8 @@ async def chat(request: Request) -> Response:
             tries.append({"model": model, "outcome": f"{type(err).__name__}: {err}"[:200],
                           "seconds": round(time.monotonic() - t0, 1)})
     _log({"at": datetime.now().isoformat(timespec="seconds"), "path": path, "stream": bool(body.get("stream")),
-          "seconds": round(time.monotonic() - started, 1), "tries": tries})
+          "seconds": round(time.monotonic() - started, 1), "tries": tries,
+          "params": {k: body[k] for k in LOGGED_PARAMS if k in body}})
     if response is None:
         return JSONResponse({"error": {"message": f"model guard: every attempt failed ({tries[-1]['outcome']})",
                                        "type": "upstream_unavailable"}}, status_code=503)

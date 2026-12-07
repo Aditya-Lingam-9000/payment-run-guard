@@ -83,7 +83,8 @@ def setup(mcp_url: str, token: str) -> list[str]:
             "name": MODEL_NAME,
             "model_id": os.environ.get("MODEL_ID", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
             "properties": {"context_length": int(os.environ.get("MODEL_CONTEXT", "131072")),
-                           "max_output_tokens": int(os.environ.get("MODEL_MAX_OUTPUT", "8192"))},
+                           "max_output_tokens": int(os.environ.get("MODEL_MAX_OUTPUT", "8192")),
+                           "reasoning_efforts": ["medium"]},
         }],
     })
     done.append(f"model provider '{PROVIDER_NAME}' -> {os.environ.get('MODEL_ID', 'nvidia/nemotron-3.5-super-vl-120b-a12b')}"
