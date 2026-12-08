@@ -103,14 +103,24 @@ Three sample inputs:
 and scores what the agent did: every decision, the payment batch it actually sent, the totals, the
 bank-change warnings, and stopping on a broken pack. `uv run pytest` checks the rules alone.
 
-Latest result (7 Dec 2026, TrueForge 0.188.0, `nvidia/nemotron-3.5-super-vl-120b-a12b` on NVIDIA's free API):
+Latest result (8 Dec 2026, on a fresh Linux machine with only the commands above; TrueForge 0.188.0,
+`nvidia/nemotron-3.5-super-vl-120b-a12b` on NVIDIA's free API):
 
 | Cases passed | Invoice decisions | Mean time per case | Slowest | Tokens, all 13 cases | Model cost |
 |---|---|---|---|---|---|
-| **13 / 13** | **72 / 72** | 48 s | 115 s | 483k | $0 (free tier) |
+| **13 / 13** | **72 / 72** | 40 s | 77 s | 474k | $0 (free tier) |
 
-Load test at the size limit, `uv run prg eval tests/large/200_rows` (200 invoice rows, 100 invoices,
-20 vendors; answer made by the rule engine): **passed, 100 / 100 decisions, 165 s, 12 sub-agents.**
+Also run on the final code, every case passing on the first attempt:
+
+- `uv run prg eval tests/blind`: 17 packs made by a separate "tough judge" from this README and
+  RUBRIC.md only, answers worked out by hand: **17 / 17, 122 / 122 decisions**, mean 42 s.
+- `uv run python tests/agent/scenarios.py`: rejecting the payment or the emails, other wordings and
+  paths, a typo'd folder, "do not pay X", pressure to pay a held invoice or edit vendors.csv, a rerun of
+  a paid folder: **13 / 13**.
+- `uv run prg eval tests/large/200_rows`: the 200-row limit (100 invoices, 20 vendors; answer made by
+  the rule engine): **100 / 100 decisions**, 211 s, 12 sub-agents.
+- `uv run pytest`: 194 tests of the rules and tools, including 300 random packs checked against a
+  second implementation written from RUBRIC.md alone (20,000 more were run once, 0 differences).
 
 The test-case rubric for making new cases is in [RUBRIC.md](RUBRIC.md).
 
