@@ -10,25 +10,30 @@ row as evidence, drafts the vendor queries, and pays only after a person approve
 > All data in this repo is made up. No real money moves: payments go to a mock bank (`var/mock_bank/`)
 > and emails to a mock outbox (`var/outbox/`).
 
-## Set up (6 commands)
+## Set up (5 commands)
 
-You need [uv](https://docs.astral.sh/uv/) and [Node.js](https://nodejs.org) 22.14 or newer (TrueForge runs on Node).
+You need [git](https://git-scm.com), [uv](https://docs.astral.sh/uv/) and [Node.js](https://nodejs.org)
+22.14 or newer (TrueForge runs on Node). Tested on macOS and Linux.
 
 ```bash
 git clone https://github.com/Aditya-Lingam-9000/payment-run-guard
 cd payment-run-guard
-cp .env.example .env          # then open .env and put your model key in MODEL_API_KEY
+cp .env.example .env          # Windows: copy .env.example .env   Then put your model key in .env
 uv sync
 uv run prg up                 # terminal 1: starts TrueForge + the tool server. Leave it running.
-uv run prg eval               # terminal 2: runs the 13 test cases and prints the score
 ```
+
+The key line in `.env` looks like `MODEL_API_KEY=nvapi-abc123...` (no quotes). The default model is
+NVIDIA's free API: get a key at build.nvidia.com. Any OpenAI-compatible model works: set
+`MODEL_BASE_URL`, `MODEL_ID` and `MODEL_API_KEY` (for example OpenAI's `https://api.openai.com/v1`). After changing `.env` while `prg up` runs, run `uv run prg setup` in a second terminal.
 
 `prg up` prints `Ready.` when TrueForge (http://127.0.0.1:8790) is up and the model, the tool server
 and the agent `payment-run-guard` are registered. The first start downloads TrueForge (about a minute).
+If `Ready.` has not appeared after 3 minutes, read the last lines it printed and see Troubleshooting.
 
-The default model is NVIDIA's free API: get a key at build.nvidia.com and put it in `.env` as
-`MODEL_API_KEY`. Any OpenAI-compatible model works: set `MODEL_BASE_URL`, `MODEL_ID` and `MODEL_API_KEY`.
-After changing `.env`, run `uv run prg setup` in a second terminal (no need to restart `prg up`).
+Quick check that it works (a second, no model): `uv run prg check samples/01_clean_week`.
+Optional, about 10 minutes: `uv run prg eval` (terminal 2) runs the 13 test cases through the agent
+and prints the score. Skip it if you are short of time; it also uses your model quota.
 
 ## Run it on your own input (judges' live test)
 
@@ -43,24 +48,34 @@ After changing `.env`, run `uv run prg setup` in a second terminal (no need to r
    Prepare this week's payment run for judge_normal
    ```
 
-   (or, in a terminal: `uv run prg run judge_normal`, which asks `Approve? [y/N]` for each action).
-3. The agent checks the pack, drafts vendor queries in sub-agents, then **pauses for your approval**
-   before paying and before emailing (the box shows "2 tools need your input"; each card shows exactly
-   what will be paid or sent). Click **Approve once** on each card. To reject one, click the arrow next
-   to it, then **Deny**, then **Submit** (the reason is optional). If you reject, nothing is paid or
-   sent, the agent does not ask again, and the report says what was not done.
+   (or, in a second terminal while `prg up` runs: `uv run prg run judge_normal`, which asks
+   `Approve? [y/N]` for each action).
+
+   The first step of the reply is a `check_payment_pack` tool call. If you see none, you are talking to
+   the plain assistant: start a new chat and pick the agent.
+3. The agent checks the pack, drafts vendor queries in sub-agents, then **pauses for your approval**:
+   one card per action (the payment batch; the vendor emails; a hold you ask for), each showing exactly
+   what will be paid or sent. How many depends on the pack: a clean week has only the payment card,
+   a week with nothing payable has no payment card. Click **Approve once** on each card. To reject one,
+   click the arrow next to it, then **Deny**, then **Submit** (the reason is optional). Rejecting a card
+   cancels only that action: nothing in it is paid or sent, the agent does not ask again, and the
+   report says what was not done.
 4. It ends with the report: any bank-change warning first, then totals, each held invoice with the
-   reason and next step, the invoices to pay, and the file and row behind every figure. An invoice whose bank account changed
-   is held and never paid.
+   reason and next step, the invoices to pay, and the file and row behind every figure. An invoice whose
+   bank account changed is held and never paid. The report is also saved as
+   `var/runs/<run_id>/report.md`.
 
 To see the rules' answer without a model: `uv run prg check judge_normal` prints the totals and every
 invoice with its decision and reasons (the same rule code the agent's tool runs, no AI; `--json` for
-the full result). [RUBRIC.md](RUBRIC.md) explains how to work it out by hand.
+the full result). Since it is the same code, it shows what the code decides; the independent check is
+working the answer out by hand with [RUBRIC.md](RUBRIC.md) (the 13 test answers were worked out that way).
 
-Running the same folder again never pays or emails twice: the mock bank and the outbox remember. The
-second report lists what an earlier run already paid (with its bank reference) and which vendors were
-already queried, and asks for no approval. To see a full run again, copy the pack to a new folder, or
-clear the demo data with `uv run prg reset`.
+Running the same folder again never pays or emails twice: the mock bank remembers each payment by
+folder, vendor and invoice number, and the outbox remembers each query. The second report lists what an
+earlier run already paid (with its bank reference) and which vendors were already queried, and asks
+for no approval. Anything you rejected was not done, so a rerun proposes it again. Across folders,
+`paid_history.csv` is what stops a repeat payment (R6): a copied folder is treated as a new pack, which
+is how you see a full run again (or clear the demo data with `uv run prg reset`).
 
 The session, its turns, tool calls, sub-agent threads and approvals are in TrueForge under **Sessions**.
 
@@ -69,8 +84,9 @@ The session, its turns, tool calls, sub-agent threads and approvals are in TrueF
 The agent takes a **payment pack**: one folder with five CSV files, `vendors.csv` (verified supplier
 records), `purchase_orders.csv` (PO lines), `goods_receipts.csv` (goods received, not yet billed),
 `paid_history.csv` (invoices paid in earlier runs) and `invoices.csv` (this week's invoice lines,
-up to 200 rows). Amounts are in rupees, dates are YYYY-MM-DD or day first (01-12-2026). The packs can
-be edited in Excel or any text editor. The exact columns, limits and rules are in [RUBRIC.md](RUBRIC.md).
+up to 200 rows). Amounts are in rupees, dates are YYYY-MM-DD or day first (01-12-2026); a file saved
+month first by a US-locale spreadsheet (11/20/2026) is recognised. The packs can be edited in Excel or
+any text editor. The exact columns, limits and rules are in [RUBRIC.md](RUBRIC.md).
 
 Three sample inputs:
 
@@ -147,10 +163,10 @@ streamable HTTP with header auth, tool approval, sub-agents, context compaction.
 
 | You see | Do this |
 |---|---|
-| `MODEL_API_KEY is empty` | Put your key in `.env`, then run `uv run prg up` again |
+| `MODEL_API_KEY is empty` (`prg up` stops) | Put your key in `.env`, then run `uv run prg up` again |
 | `TrueForge needs Node.js 22.14 or newer` | Install Node from nodejs.org |
-| `address already in use` | Something already uses port 8790 or 8765: stop it, or set `TRUEFORGE_PORT` / `PRG_MCP_PORT` in `.env` |
-| HTTP 429 / rate limit from the model | Wait a minute; the free NVIDIA tier allows 40 requests per minute |
+| `address already in use` | Something already uses port 8790, 8765 or 8766: stop it, or set `TRUEFORGE_PORT` / `PRG_MCP_PORT` / `PRG_GUARD_PORT` in `.env` (with `TRUEFORGE_PORT` the browser address changes to that port) |
+| HTTP 429 / rate limit from the model | The model guard already retried and then tried the fallback model. Wait a minute and type the request again; the free NVIDIA tier allows 40 requests per minute |
 | `401` from `payment-tools` | Run `uv run prg setup` (re-registers the tool server's token) |
 | The chat ends with an error | Type the same request again in a new chat. Anything already paid or emailed is not repeated, and the report says so |
 | `Already paid by an earlier run` in the report | Expected on a second run of the same folder: copy the pack to a new folder, or `uv run prg reset` |

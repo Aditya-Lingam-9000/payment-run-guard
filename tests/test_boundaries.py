@@ -161,3 +161,53 @@ def test_unreadable_total_is_not_compared_for_resends(tmp_path):
     first = line("A")
     first[10] = "lots"
     assert pack(tmp_path, [first, line("B")]) == {"A": ["R1"], "B": []}
+
+
+# ---- sentences added to RUBRIC.md after a cold read by someone who had never seen it
+
+# R4: "compared exactly with no rounding ... PO 9.80 gives a limit of 9.996, so 10.00 is held"
+def test_price_limit_is_not_rounded(tmp_path):
+    po = [["P1", "V1", "ITEM", "100", "9.80", "18"]]
+    assert pack(tmp_path, [line("A", price="10.00"), line("B", price="9.99", date="2026-12-02")], po_lines=po) == {"A": ["R4"], "B": []}
+    text = run(tmp_path)["invoices"][0]["details"][0]
+    assert "9.996" in text and "= 10.00" not in text
+
+
+# R3: "The other lines of an invoice held for any other reason (R3 on another line ...) do count"
+def test_a_passing_line_of_an_r3_invoice_uses_up_its_receipt(tmp_path):
+    po = [["P1", "V1", "ITEM", "100", "100.00", "18"], ["P1", "V1", "OTHER", "100", "100.00", "18"]]
+    received = [("P1", "ITEM", 100), ("P1", "OTHER", 5)]
+    result = pack(tmp_path, [line("A", qty=100), line("A", qty=10, item="OTHER"), line("B", qty=1)],
+                  received=received, po_lines=po)
+    assert result == {"A": ["R3"], "B": ["R3"]}  # A's ITEM line took all 100 received
+
+
+# R7: "compared by its invoice_date in paid_history.csv (not paid_on)"; "only the later invoice is held"
+def test_resend_uses_the_paid_invoice_date_not_paid_on(tmp_path):
+    paid = [["V1", "OLD-1", "2026-11-20", "1180.00", "2026-12-01"]]
+    assert pack(tmp_path, [line("A")], paid=paid) == {"A": []}  # A is dated 12-01, the day OLD-1 was paid
+
+
+def test_only_the_later_of_two_same_invoices_is_held(tmp_path):
+    assert pack(tmp_path, [line("A"), line("B")]) == {"A": [], "B": ["R7"]}
+
+
+# R1: "a GST rate or amount of 0 is fine" (on a PO at 0%); blank rows are skipped; no invoice number = own invoice
+def test_blank_rows_are_skipped_and_a_row_without_number_is_its_own_invoice(tmp_path):
+    blank = [""] * 13
+    result = run_rows(tmp_path, [line("A"), blank, line("", qty=1), blank])
+    assert [(i["invoice_number"], i["reasons"]) for i in result["invoices"]] == [("A", []), ("", ["R1"])]
+
+
+# Reference files: "a receipt for a PO line that does not exist is ignored, receipts with the same
+# grn_number are simply added up"
+def test_odd_receipts_are_not_errors(tmp_path):
+    received = [("P1", "ITEM", 60), ("P9", "NOPE", 10)]
+    files_ok = pack(tmp_path, [line("A", qty=100)], received=received + [("P1", "ITEM", 40)])
+    assert files_ok == {"A": []}
+
+
+def run_rows(tmp_path: Path, invoices) -> dict:
+    pack(tmp_path, [line("SETUP")])  # writes the reference files
+    (tmp_path / "invoices.csv").write_text("\n".join([HEADERS["invoices.csv"]] + [",".join(r) for r in invoices]) + "\n")
+    return run(tmp_path)

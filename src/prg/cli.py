@@ -147,7 +147,8 @@ def up() -> None:
 
         for line in setup(mcp_url, token):
             print(f"  registered {line}")
-        print(f"\nReady. Open http://127.0.0.1:{tf_port} , start a new chat with the agent 'payment-run-guard', and type:\n"
+        print(f"\nReady. Open http://127.0.0.1:{tf_port} , click Assistant above the message box, choose "
+              f"Agents > payment-run-guard, and type:\n"
               f"  {INSTRUCTION.format(pack='samples/01_clean_week')}\n"
               f"Or in another terminal: uv run prg run samples/01_clean_week\n"
               f"Leave this terminal open; Ctrl+C stops everything.", flush=True)
