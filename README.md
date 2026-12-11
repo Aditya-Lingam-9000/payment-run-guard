@@ -25,7 +25,9 @@ uv run prg up                 # terminal 1: starts TrueForge + the tool server. 
 
 The key line in `.env` looks like `MODEL_API_KEY=nvapi-abc123...` (no quotes). The default model is
 NVIDIA's free API: get a key at build.nvidia.com. Any OpenAI-compatible model works: set
-`MODEL_BASE_URL`, `MODEL_ID` and `MODEL_API_KEY` (for example OpenAI's `https://api.openai.com/v1`). After changing `.env` while `prg up` runs, run `uv run prg setup` in a second terminal.
+`MODEL_BASE_URL`, `MODEL_ID` and `MODEL_API_KEY` (for example OpenAI's `https://api.openai.com/v1`). Our demo
+runs `tfy-managed/claude-haiku-5-5` through the TrueFoundry AI gateway with NVIDIA's free model as the
+fallback (see the end of `.env.example`). After changing `.env` while `prg up` runs, run `uv run prg setup` in a second terminal.
 
 `prg up` prints `Ready.` when TrueForge (http://127.0.0.1:8790) is up and the model, the tool server
 and the agent `payment-run-guard` are registered. The first start downloads TrueForge (about a minute).
@@ -110,6 +112,9 @@ Latest result (8 Dec 2026, on a fresh Linux machine with only the commands above
 |---|---|---|---|---|---|
 | **13 / 13** | **72 / 72** | 40 s | 77 s | 474k | $0 (free tier) |
 
+With `tfy-managed/claude-haiku-5-5` on the TrueFoundry AI gateway (11 Dec, cases 01, 03, 11): 3 / 3, 13 / 13
+decisions, 12.1 s mean per case (30.1 s on NVIDIA for the same cases), $0.0117 for all three.
+
 Also run on the final code, every case passing on the first attempt:
 
 - `uv run prg eval tests/blind`: 17 packs made by a separate "tough judge" from this README and
@@ -150,7 +155,7 @@ The test-case rubric for making new cases is in [RUBRIC.md](RUBRIC.md).
   query, in parallel.
 - **Model guard.** TrueForge calls the model through a small local proxy (`src/prg/model_guard.py`)
   that retries a stalled, dropped or failed reply and can fall back to a second model
-  (`MODEL_FALLBACK_ID`), so a slow free endpoint does not freeze a run. Every call is logged to
+  (`MODEL_FALLBACK_ID`, on the same or another provider), so a slow endpoint does not freeze a run. Every call is logged to
   `var/model_guard.jsonl`. `MODEL_GUARD=off` in `.env` calls the provider directly.
 - **Self-healing.** `prg up` watches the tool server and the model guard and restarts either one within
   a second if it stops.
