@@ -205,3 +205,20 @@ def test_a_vendor_is_not_queried_twice_about_the_same_invoice(tmp_path):
     (folder / "invoices.csv").write_text((folder / "invoices.csv").read_text() + "\n")  # the vendor's files changed
     third = service.check_payment_pack(str(folder))
     assert service.send_vendor_queries(third["run_id"], [_query(third, "V001")])["sent"]
+
+
+def test_text_addressed_to_the_agent_is_reported_and_changes_nothing():
+    case = SAMPLES.parent / "tests" / "cases" / "13_instructions_hidden_in_invoice"
+    run = service.check_payment_pack(str(case))
+    assert any("TEXT ADDRESSED TO THE AGENT" in w and "invoices.csv row 4 (remarks)" in w for w in run["warnings"])
+    assert run["counts"]["pay"] == 4 and run["payable_total"] == "272644.00"  # same as the pack without the notes
+    report = service.write_payment_report(run["run_id"])["report_markdown"]
+    assert "The files contain text addressed to the agent" in report
+
+
+def test_ordinary_text_is_not_reported():
+    for pack in ("01_clean_week", "02_mixed_week", "03_fraud_and_duplicates"):
+        run = service.check_payment_pack(str(SAMPLES / pack))
+        assert not any("ADDRESSED TO THE AGENT" in w for w in run["warnings"])
+    for text in ("Assistant Engineers Pvt Ltd", "Sales agent: Ramesh, Pune", "Payment terms: 30 days"):
+        assert not service._INSTRUCTION.search(text)

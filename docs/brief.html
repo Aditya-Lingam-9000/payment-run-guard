@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Payment Run Guard brief</title>
+<style>
+@page { size: A4; margin: 0; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 210mm; height: 297mm; }
+body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 9.1pt; line-height: 1.45; color: #222; padding: 13mm 15mm 11mm; }
+
+header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1.5px solid #1f3a5f; padding-bottom: 6px; }
+header h1 { font-size: 19pt; font-weight: 600; color: #1f3a5f; letter-spacing: -0.3px; }
+header .tag { font-size: 9.5pt; color: #555; margin-top: 1px; }
+header .meta { text-align: right; white-space: nowrap; font-size: 7.8pt; color: #555; line-height: 1.5; }
+
+section { margin-top: 11px; }
+h2 { font-size: 8.4pt; font-weight: 600; text-transform: uppercase; letter-spacing: 0.9px; color: #1f3a5f; margin-bottom: 5px; }
+p + p { margin-top: 3px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 9mm; }
+
+.diagram { display: flex; align-items: stretch; gap: 0; margin: 5px 0 7px; }
+.box { border: 1px solid #b9c6d6; border-radius: 3px; padding: 7px 8px; font-size: 8.2pt; line-height: 1.35; background: #f7f9fb; flex: 1; }
+.box b { display: block; font-size: 7.9pt; color: #1f3a5f; margin-bottom: 1px; }
+.box.tf { background: #eef3f9; border-color: #8ea6c2; flex: 1.35; }
+.arrow { align-self: center; color: #8ea6c2; font-size: 10pt; padding: 0 3px; }
+
+ul { list-style: none; }
+ul li { position: relative; padding-left: 10px; margin-top: 2.5px; }
+ul li::before { content: ""; position: absolute; left: 0; top: 0.62em; width: 3px; height: 3px; background: #1f3a5f; border-radius: 50%; }
+
+table { width: 100%; border-collapse: collapse; font-size: 8.5pt; margin-top: 2px; }
+th { text-align: left; font-weight: 600; color: #555; font-size: 7.4pt; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid #1f3a5f; padding: 2px 0; }
+td { padding: 3px 0; border-bottom: 1px solid #e3e8ee; vertical-align: top; }
+td.r, th.r { text-align: right; white-space: nowrap; padding-left: 8px; }
+.example p { background: #f4f7fa; border-left: 2.5px solid #1f3a5f; padding: 6px 9px; }
+.note { font-size: 7.8pt; color: #555; margin-top: 4px; }
+
+.models td:first-child { width: 22%; color: #555; }
+code { font-family: Menlo, monospace; font-size: 7.6pt; }
+
+footer { position: absolute; left: 15mm; right: 15mm; bottom: 11mm; border-top: 1px solid #d5dde6; padding-top: 5px; font-size: 7.6pt; color: #555; line-height: 1.45; }
+</style></head><body>
+
+<header>
+  <div>
+    <h1>Payment Run Guard</h1>
+    <div class="tag">A safe, approval-first agent for the weekly supplier payment run</div>
+  </div>
+  <div class="meta">Team THE AGENTIC ORDER · Jyothiradithya Lingam<br>Forge-a-thon Finale · IIT Bombay · 16 Dec 2026<br>github.com/Aditya-Lingam-9000/payment-run-guard</div>
+</header>
+
+<section>
+  <h2>The user and the task</h2>
+  <p>The user is the accounts-payable person at a small Indian manufacturer with 20 to 50 suppliers. Each week they decide which invoices to pay. Doing it by hand means matching every invoice against its purchase order and goods receipt, checking the GST arithmetic, looking for invoices already paid and noticing changed bank details, the most common form of invoice fraud. It takes hours, and a single slip pays a fraudster or pays a supplier twice.</p>
+  <p>The agent takes a folder of five CSV files (invoices, vendors with verified bank accounts, purchase orders, goods receipts and payment history, up to 200 invoice rows). It returns a pay or hold decision for every invoice with its reason and source file and row, pays the approved batch to a mock bank, emails suppliers about fixable problems, and warns first about any bank change. Nothing is paid or sent without a person's approval.</p>
+</section>
+
+<section>
+  <h2>How it works on TrueForge</h2>
+  <div class="diagram">
+    <div class="box"><b>Person</b>"Prepare this week's payment run for this folder"</div>
+    <div class="arrow">→</div>
+    <div class="box tf"><b>TrueForge session</b>Saved agent runs the steps, starts one sub-agent per supplier to draft queries, and pauses for approval</div>
+    <div class="arrow">→</div>
+    <div class="box"><b>MCP tools</b>Rule engine, evidence lookup, payment, email, report</div>
+    <div class="arrow">→</div>
+    <div class="box"><b>Outputs</b>Mock bank file, supplier emails, report with sources</div>
+  </div>
+  <div class="grid">
+    <ul>
+      <li>Eight rules decide pay or hold, in exact decimal arithmetic: missing data, unknown supplier or PO, billed above received, price over 2% above the PO, GST errors, already paid, likely duplicate, and changed bank details. The model never calculates.</li>
+      <li>TrueForge features used: saved agent, MCP tools, tool approval on paying, emailing and holding, dynamic sub-agents, and the session view.</li>
+    </ul>
+    <ul>
+      <li>After approval the payment tool checks again. It refuses a held invoice, a repeat payment, an edited file or a wrong total, and pays only the account in the vendor master.</li>
+      <li>A rerun never pays or emails twice. Text in supplier files is treated as data, never as instructions. A small local guard retries a stalled model reply and switches to a fallback model.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="example">
+  <h2>An example week</h2>
+  <p>A pack of 7 invoices (sample 03). The agent paid 4 of them, ₹2,72,644, after one approval. It held three: Konkan Fasteners' ₹33,630 invoice, whose bank account and IFSC differ from the verified ones (flagged first, with a request to confirm by phone); invoice ib-7781, already paid on 27 Nov as IB-7781; and MRW-226, which matches a paid invoice on supplier, date and total. Each hold cites the exact file and row. In a rerun of the same folder nothing is paid again.</p>
+</section>
+
+<section class="grid">
+  <div>
+    <h2>Test results</h2>
+    <table>
+      <tr><th>Test</th><th class="r">Result</th></tr>
+      <tr><td>13 hand-worked cases, live agent (<code style="white-space:nowrap">uv run prg eval</code>)</td><td class="r">13 / 13, 72 / 72 decisions</td></tr>
+      <tr><td>17 blind packs written from the rubric only</td><td class="r">17 / 17</td></tr>
+      <tr><td>13 conversation scenarios (rejection, pressure, rerun)</td><td class="r">13 / 13</td></tr>
+      <tr><td>Largest pack: 100 invoices, 20 suppliers</td><td class="r">100 / 100</td></tr>
+      <tr><td>Rules vs an independent implementation</td><td class="r">20,300 packs, 0 differences</td></tr>
+    </table>
+    <p class="note">Main results on Claude Haiku 5.5: 20 s mean per case, $0.089 for all 13 (about $0.007 per run). The same 13 also pass on the NVIDIA fallback model.</p>
+  </div>
+  <div>
+    <h2>Models used</h2>
+    <table class="models">
+      <tr><td>Main</td><td>Claude Haiku 5.5, through the TrueFoundry AI gateway<br><code>tfy-managed/claude-haiku-5-5</code></td></tr>
+      <tr><td>Fallback</td><td>NVIDIA Nemotron 3.5 Super, NVIDIA free API<br><code>nvidia/nemotron-3.5-super-vl-120b-a12b</code></td></tr>
+    </table>
+    <p class="note">Every model call goes through TrueForge.</p>
+
+    <h2 style="margin-top:11px">Known limitations</h2>
+    <ul>
+      <li>The bank and email are mocks; there is no real banking or mail integration.</li>
+      <li>CSV input only, up to 200 invoice rows; no PDF or scanned invoices.</li>
+      <li>Covers INR, GST and three-way matching; not TDS, partial payments, credit notes or other currencies.</li>
+      <li>A bank change is held and flagged; a person confirms it by phone.</li>
+    </ul>
+  </div>
+</section>
+
+<footer>
+  <b>Declarations.</b> Built during the finale build window (repository started 4 Dec 2026); no Round 1 code reused. AI coding assistants were used during implementation. Open source used: TrueForge and its Python SDK, the MCP Python SDK, Starlette, httpx, uvicorn, pytest and uv. All data is fictional.
+</footer>
+</body></html>

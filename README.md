@@ -112,8 +112,11 @@ Latest result (8 Dec 2026, on a fresh Linux machine with only the commands above
 |---|---|---|---|---|---|
 | **13 / 13** | **72 / 72** | 40 s | 77 s | 474k | $0 (free tier) |
 
-With `tfy-managed/claude-haiku-5-5` on the TrueFoundry AI gateway (11 Dec, cases 01, 03, 11): 3 / 3, 13 / 13
-decisions, 12.1 s mean per case (30.1 s on NVIDIA for the same cases), $0.0117 for all three.
+With `tfy-managed/claude-haiku-5-5` on the TrueFoundry AI gateway (11 Dec, all 13 cases, the demo setup):
+
+| Cases passed | Invoice decisions | Mean time per case | Slowest | Tokens, all 13 cases | Model cost |
+|---|---|---|---|---|---|
+| **13 / 13** | **72 / 72** | 20 s | 42 s | 687k | $0.089 (about $0.007 per run) |
 
 Also run on the final code, every case passing on the first attempt:
 
