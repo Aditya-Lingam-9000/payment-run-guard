@@ -7,7 +7,9 @@ full before passing it on, so it can:
 - cancel a reply that sends no real data for GUARD_IDLE_SECONDS (keep-alive lines do not count),
   or that takes longer than GUARD_TOTAL_SECONDS in all;
 - retry a stalled, dropped, unfinished, 408, 429 or 5xx reply (GUARD_RETRIES times, with a pause);
-- then, if MODEL_FALLBACK_ID is set, ask that model instead.
+- then, if MODEL_FALLBACK_ID is set, ask that model instead. MODEL_FALLBACK_BASE_URL and
+  MODEL_FALLBACK_API_KEY send the fallback to a different provider (for example the TrueFoundry
+  gateway); without them it goes to the same provider as the main model.
 
 TrueForge only ever sees a complete reply or a clear error. Other 4xx errors (a bad key, a bad request)
 are passed straight back. Each call is logged to var/model_guard.jsonl.
@@ -48,6 +50,8 @@ def settings() -> dict:
         "retries": int(env.get("GUARD_RETRIES", "2")),
         "pause": float(env.get("GUARD_RETRY_PAUSE_SECONDS", "3")),
         "fallback": env.get("MODEL_FALLBACK_ID", "").strip(),
+        "fallback_upstream": env.get("MODEL_FALLBACK_BASE_URL", "").strip().rstrip("/"),
+        "fallback_key": env.get("MODEL_FALLBACK_API_KEY", "").strip(),
     }
 
 
@@ -112,12 +116,20 @@ async def chat(request: Request) -> Response:
         plan += [cfg["fallback"]] * 2
     tries, started = [], time.monotonic()
     response: Response | None = None
+    main_tries = cfg["retries"] + 1
     for n, model in enumerate(plan):
         if n:
             await asyncio.sleep(cfg["pause"])
         t0 = time.monotonic()
+        to, hdrs = url, headers
+        if n >= main_tries and cfg.get("fallback_upstream"):
+            to = cfg["fallback_upstream"] + path
+            hdrs = {k: v for k, v in headers.items() if k.lower() not in ("authorization", "user-agent")}
+            hdrs["user-agent"] = "payment-run-guard/1.0"  # the gateway's firewall refuses requests with no client name
+            if cfg.get("fallback_key"):
+                hdrs["authorization"] = "Bearer " + cfg["fallback_key"]
         try:
-            response = await _attempt(request.app.state.client, url, headers, {**body, "model": model}, cfg)
+            response = await _attempt(request.app.state.client, to, hdrs, {**body, "model": model}, cfg)
             tries.append({"model": model, "outcome": f"ok {response.status_code}", "seconds": round(time.monotonic() - t0, 1)})
             break
         except (Failed, httpx.HTTPError, asyncio.TimeoutError, json.JSONDecodeError) as err:
