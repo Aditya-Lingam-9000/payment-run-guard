@@ -23,11 +23,28 @@ uv sync
 uv run prg up                 # terminal 1: starts TrueForge + the tool server. Leave it running.
 ```
 
-The key line in `.env` looks like `MODEL_API_KEY=nvapi-abc123...` (no quotes). The default model is
-NVIDIA's free API: get a key at build.nvidia.com. Any OpenAI-compatible model works: set
-`MODEL_BASE_URL`, `MODEL_ID` and `MODEL_API_KEY` (for example OpenAI's `https://api.openai.com/v1`). Our demo
-runs `tfy-managed/claude-haiku-5-5` through the TrueFoundry AI gateway with NVIDIA's free model as the
-fallback (see the end of `.env.example`). After changing `.env` while `prg up` runs, run `uv run prg setup` in a second terminal.
+### Choose your model key (one of two)
+
+Open `.env` in any text editor and use **one** of these. Either works; the agent and results are the same.
+
+**Option 1: TrueFoundry AI gateway (what our demo uses).** These four lines are already in `.env`.
+Change them to read as below, with your gateway key on the third line:
+
+```
+MODEL_BASE_URL=https://gateway.truefoundry.ai
+MODEL_ID=tfy-managed/claude-haiku-5-5
+MODEL_API_KEY=your-truefoundry-gateway-key
+MODEL_FALLBACK_ID=
+```
+
+(If your gateway lists the model under another name, use the name shown in its Playground.)
+
+**Option 2: NVIDIA's free API (the default).** Get a key at build.nvidia.com and paste it after `MODEL_API_KEY=`
+(it looks like `MODEL_API_KEY=nvapi-abc123...`, no quotes). Nothing else to change.
+
+Any other OpenAI-compatible model also works: set `MODEL_BASE_URL`, `MODEL_ID` and `MODEL_API_KEY`.
+To use one provider as the main model and the other as an automatic backup, see the end of
+`.env.example`. If you change `.env` while `prg up` is running, run `uv run prg setup` in a second terminal.
 
 `prg up` prints `Ready.` when TrueForge (http://127.0.0.1:8790) is up and the model, the tool server
 and the agent `payment-run-guard` are registered. The first start downloads TrueForge (about a minute).
